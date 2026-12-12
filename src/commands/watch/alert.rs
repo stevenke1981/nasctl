@@ -35,8 +35,9 @@ use std::path::PathBuf;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    /// Look for sign-ins from outside the expected networks since this time instead of since the
-    /// last run: `2026-12-13 08:00` (NAS time), `30m`, `2h` or `1d`
+    /// Look for outside sign-ins since this time, not since the last run
+    ///
+    /// TIME is NAS time such as `2026-12-13 08:00`, or an age such as `30m`, `2h` or `1d`.
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
     /// Failed sign-ins in the window above which an alert is raised
