@@ -216,7 +216,7 @@ are logged on.
 
 ## Not tried on a real NAS
 
-The field names behind the following come from observation of DSM 7.1 to 7.4 and are not
+The field names behind the following come from public information about DSM 7.1 to 7.4 and are not
 checked against a device: the uptime and clock format of `SYNO.Core.System info`, the UPS
 `status` text, where `SYNO.Core.Package list` puts the install volume, the shape of the SMART
 answer, `update.available`. When one of them differs the check reports `..._unreadable`

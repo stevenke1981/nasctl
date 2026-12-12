@@ -89,7 +89,7 @@ For regular checks see [docs/alerts.md](docs/alerts.md); for an AI assistant see
 ## Not tried on a real NAS
 
 No command of nasctl has been run against a real NAS. The code was written from Synology's
-public documentation and observations of DSM 7.1 to 7.4 and tested only against a simulated
+public documentation and other public information about DSM 7.1 to 7.4 and tested only against a simulated
 DSM. Field names, answer formats and DSM's behaviour may differ on your model and version; a
 check that cannot read an answer says so instead of passing, but a command that changes
 something can still do the wrong thing.
