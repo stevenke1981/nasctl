@@ -425,12 +425,15 @@ pub fn snapshot_findings(
         let mut add = |level, code: &str, message: String| {
             out.push(Finding::condition(g, level, code, share, message));
         };
-        if s.locked && !s.lock_supported {
+        // DSM's list of features alone proves nothing while scheduled snapshots still appear.
+        let late =
+            s.schedule_enabled == Some(true) && s.newest_scheduled_hours.is_none_or(|h| h > max);
+        if s.locked && !s.lock_supported && late {
             add(
                 Level::Critical,
                 "snapshot_lock_unsupported",
                 format!(
-                    "{share} has the snapshot lock on, which this model does not support: scheduled snapshots silently stop"
+                    "{share} has the snapshot lock on, which DSM does not list for this model, and no recent scheduled snapshot: the lock may have stopped them"
                 ),
             );
         }

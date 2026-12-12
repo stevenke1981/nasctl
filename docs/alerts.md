@@ -35,7 +35,7 @@ on the terminal; the JSON keeps it as it is.
 | `package_volume` | warning | A package is not on `alert.package_volume`. |
 | `folder_stale` | warning | A folder of `alert.folders` has no file newer than `max_age_minutes`. Subfolders are searched two levels down. |
 | `snapshot_no_schedule`, `snapshot_off`, `snapshot_none`, `snapshot_stale` | warning | A shared folder has no schedule, it is off, it took no snapshot yet, or the newest one is older than `snapshots.max_age_hours`. |
-| `snapshot_lock_unsupported` | critical | The snapshot lock is on for a model that does not support it: scheduled snapshots silently stop. |
+| `snapshot_lock_unsupported` | critical | The snapshot lock is on, DSM does not list support for it, and there is no recent scheduled snapshot: the lock can silently stop them. |
 | `snapshots_unavailable` | info | Snapshot Replication is not installed or the model has no snapshots. |
 
 **Events** happened since the last run. They need the baseline, so the first run only writes

@@ -88,6 +88,9 @@ fn the_snapshot_findings() {
     let good = ShareSnapshots {
         schedule_enabled: Some(true),
         newest_scheduled_hours: Some(3.0),
+        // The snapshots still come, so DSM's list of features must be wrong.
+        locked: true,
+        lock_supported: false,
         ..share("good")
     };
     let stale = ShareSnapshots {
@@ -102,7 +105,7 @@ fn the_snapshot_findings() {
     let none = share("none");
     let locked = ShareSnapshots {
         schedule_enabled: Some(true),
-        newest_scheduled_hours: Some(1.0),
+        newest_scheduled_hours: Some(40.0),
         locked: true,
         lock_supported: false,
         ..share("locked")
@@ -128,12 +131,13 @@ fn the_snapshot_findings() {
         ("snapshot_off", "off"),
         ("snapshot_no_schedule", "none"),
         ("snapshot_lock_unsupported", "locked"),
+        ("snapshot_stale", "locked"),
         ("snapshot_unreadable", "broken"),
         ("snapshot_none", "waiting"),
     ];
     assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
     assert_eq!(found[3].level, Level::Critical);
-    assert!(found[4].unreadable);
+    assert!(found[5].unreadable);
 
     let missing = conditions::snapshot_findings(
         Err(crate::testing::dsm_error(&Call::read("A", "b"), 102)),
