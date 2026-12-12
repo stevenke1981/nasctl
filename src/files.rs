@@ -240,7 +240,11 @@ pub fn delete(dsm: &dyn Dsm, paths: &[&str]) -> Result<()> {
         match dsm.call(&status)?["finished"].as_bool() {
             Some(true) => break,
             Some(false) => pause(Duration::from_millis(500)),
-            None => return Err(Error::failed("DSM does not say whether the delete finished")),
+            None => {
+                return Err(Error::failed(
+                    "DSM does not say whether the delete finished",
+                ));
+            }
         }
     }
     let left: Vec<String> = stat(dsm, paths)?
@@ -308,7 +312,11 @@ pub(crate) mod tests {
     fn a_delete_that_leaves_the_file_is_a_failure() {
         let dsm = FakeDsm::new()
             .on("SYNO.FileStation.Delete", "start", json!({"taskid": "t"}))
-            .on("SYNO.FileStation.Delete", "status", json!({"finished": true}))
+            .on(
+                "SYNO.FileStation.Delete",
+                "status",
+                json!({"finished": true}),
+            )
             .on(
                 "SYNO.FileStation.List",
                 "getinfo",

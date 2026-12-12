@@ -25,7 +25,9 @@ const TOKENS: &[&str] = &[
     "sk-",
     "eyJ",
 ];
-const NOT_SECRET: &[&str] = &["true", "false", "yes", "no", "on", "off", "null", "~", "0", "1"];
+const NOT_SECRET: &[&str] = &[
+    "true", "false", "yes", "no", "on", "off", "null", "~", "0", "1",
+];
 
 struct Finding {
     /// Where the value begins in the line.
@@ -116,7 +118,7 @@ fn find(line: &str) -> Option<Finding> {
             name.find(*t)
                 .is_some_and(|i| name.len() - i >= t.len() + 16)
         };
-        if TOKENS.iter().any(|t| known(&t)) {
+        if TOKENS.iter().any(known) {
             keep(start, leading);
         }
         let rest = &line[end..];

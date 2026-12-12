@@ -19,7 +19,14 @@ pub fn render(iface: &str, change: &Change) -> String {
             gateway.to_string(),
             dns.to_string(),
         ),
-        Change::Dhcp => ("dhcp", "".into(), "".into(), "".into(), "".into(), "".into()),
+        Change::Dhcp => (
+            "dhcp",
+            "".into(),
+            "".into(),
+            "".into(),
+            "".into(),
+            "".into(),
+        ),
     };
     let set = |name: &str, value: &str| format!("{name}={}\n", quote(value));
     [
@@ -47,7 +54,13 @@ cfg=$etc/network-scripts/ifcfg-$iface
 net=$etc/network
 resolv=$root/etc/resolv.conf
 say() { printf '%s\n' "$*"; }
-refuse() { say "$* Nothing was changed."; exit 10; }
+save=
+need_answer=1
+refuse() {
+  [ -n "$save" ] && rm -rf "$save"
+  say "$* Nothing was changed."
+  exit 10
+}
 # limit SECONDS COMMAND...: a hanging command must not keep us from restoring
 limit() {
   t=$1
@@ -79,7 +92,7 @@ look() {
   esac
   now=$(route)
   if [ "$3" = any ]; then [ -n "$now" ] || return 1; else [ "$now" = "$3" ] || return 1; fi
-  [ -z "$now" ] || answers "${now%% *}"
+  [ -z "$now" ] || [ -z "$need_answer" ] || answers "${now%% *}"
 }
 good() {
   left=20 hits=0
@@ -100,6 +113,7 @@ files_back() {
 restore() {
   trap '' HUP INT TERM
   say "$1 The previous setup is restored."
+  need_answer=$old_answers
   files_back
   if [ "$old_mode" = dhcp ]; then
     set_net --dhcp "$iface"
@@ -132,6 +146,9 @@ old_route=$(route)
 old_gw=${old_route%% *}
 old_dev=${old_route##* }
 old_dns=$(sed -n 's/^nameserver[[:space:]]*\([0-9.]*\)[[:space:]]*$/\1/p' "$resolv" | head -n 1)
+# A gateway that never answered a ping cannot show that the old setup is back.
+old_answers=
+[ -n "$old_gw" ] && answers "$old_gw" && old_answers=1
 old_mode=$(value "$cfg" BOOTPROTO)
 case $old_mode in
   dhcp) ;;

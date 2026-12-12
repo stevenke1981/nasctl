@@ -120,7 +120,19 @@ fn a_change_without_gateway_is_taken_back() {
     let (code, log) = nas.run(&fixed("192.0.2.10/24", "192.0.2.9"));
     assert_eq!(code, script::RESTORED, "{log}");
     nas.assert_untouched();
-    assert!(nas.read("calls").contains("--manual eth0 192.0.2.10 255.255.255.0"));
+    assert!(
+        nas.read("calls")
+            .contains("--manual eth0 192.0.2.10 255.255.255.0")
+    );
+}
+
+#[test]
+fn a_gateway_that_never_answered_is_not_missed_after_the_restore() {
+    let Some(nas) = FakeNas::new() else { return };
+    nas.write("alive", "");
+    let (code, log) = nas.run(&fixed("192.0.2.10/24", "192.0.2.2"));
+    assert_eq!(code, script::RESTORED, "{log}");
+    nas.assert_untouched();
 }
 
 #[test]
@@ -135,7 +147,9 @@ fn the_old_address_does_not_pass_for_a_lease() {
 #[test]
 fn a_failed_restore_says_where_the_files_are() {
     let Some(nas) = FakeNas::new() else { return };
-    nas.write("alive", "");
+    // The cable is pulled together with the change.
+    let pulled = format!("#!/bin/sh\n: >\"$root/alive\"\n{SYNONET}\n");
+    nas.write("usr/syno/sbin/synonet", &pulled);
     let (code, log) = nas.run(&fixed("192.0.2.10/24", "192.0.2.2"));
     assert_eq!(code, script::NOT_RESTORED, "{log}");
     assert!(log.contains("nasctl-net."), "{log}");
@@ -247,8 +261,7 @@ fn failures_on_the_nas_are_not_called_success() {
     }
     let mut ctx = dsm(Arc::default()).ctx();
     ctx.yes = true;
-    ctx.root =
-        Box::new(FakeRoot::new(|_| Err(Error::Unreachable("timeout".into()))));
+    ctx.root = Box::new(FakeRoot::new(|_| Err(Error::Unreachable("timeout".into()))));
     let e = run(&ctx, &change_args("192.0.2.20/24")).unwrap_err();
     assert_eq!(e.exit_code(), 6);
     assert!(e.to_string().contains("look for it at 192.0.2.20"), "{e}");
@@ -256,8 +269,14 @@ fn failures_on_the_nas_are_not_called_success() {
 
 #[test]
 fn the_address_in_use() {
-    assert_eq!(connected_to("https://192.0.2.1:5001", "192.0.2.1"), Some(true));
+    assert_eq!(
+        connected_to("https://192.0.2.1:5001", "192.0.2.1"),
+        Some(true)
+    );
     assert_eq!(connected_to("https://192.0.2.1", "192.0.2.2"), Some(false));
-    assert_eq!(connected_to("https://[2001:db8::1]:5001", "192.0.2.2"), Some(false));
+    assert_eq!(
+        connected_to("https://[2001:db8::1]:5001", "192.0.2.2"),
+        Some(false)
+    );
     assert_eq!(connected_to("https://nas.example:5001", "192.0.2.2"), None);
 }

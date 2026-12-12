@@ -32,7 +32,11 @@ fn nas(files: &'static [(&'static str, Option<u64>)]) -> FakeDsm {
             }
             _ => None,
         })
-        .on("SYNO.FileStation.Delete", "status", json!({"finished": true}))
+        .on(
+            "SYNO.FileStation.Delete",
+            "status",
+            json!({"finished": true}),
+        )
         .on(
             "SYNO.FileStation.List",
             "list",

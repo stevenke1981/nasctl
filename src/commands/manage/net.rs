@@ -157,7 +157,9 @@ fn show(n: &Network) -> Outcome {
     };
     line(
         "gateway",
-        format!("{} {}", n.gateway, n.gateway_interface).trim().into(),
+        format!("{} {}", n.gateway, n.gateway_interface)
+            .trim()
+            .into(),
     );
     line("dns    ", n.dns.join(", "));
     line("pppoe  ", n.pppoe.join(", "));
@@ -229,11 +231,7 @@ fn change(ctx: &Ctx, name: &str, change: Change) -> Result<Outcome> {
     let dsm = ctx.dsm.as_ref();
     let before = Network::load(dsm)?;
     let iface = before.find(name)?;
-    if before
-        .pppoe
-        .iter()
-        .any(|p| p.split(' ').any(|w| w == name))
-    {
+    if before.pppoe.iter().any(|p| p.split(' ').any(|w| w == name)) {
         return Err(Error::failed(format!("{name} carries a PPPoE connection")));
     }
     match &change {
@@ -259,6 +257,13 @@ fn change(ctx: &Ctx, name: &str, change: Change) -> Result<Outcome> {
     let connected = connected_to(&dsm.session()?.origin, &iface.ip);
     let plan = plan(&before, iface, &change, connected);
     ctx.confirm(&format!("{plan}Change {name}?"))?;
+    if connected != Some(false) {
+        eprintln!(
+            "nasctl: the connection may break now. The NAS goes on without it; nasctl waits up to {} \
+             minutes for its report",
+            script::TIMEOUT_SECS / 60 + 2
+        );
+    }
     let job = RootJob {
         label: "net".into(),
         script: script::render(name, &change),
@@ -305,7 +310,8 @@ fn change(ctx: &Ctx, name: &str, change: Change) -> Result<Outcome> {
         shown.text += "WARNING: the NAS passed its own check, but DSM shows another setup\n";
         shown.exit = 1;
     }
-    shown.data = json!({"changed": true, "as_planned": !differs, "network": after, "log": o.output});
+    shown.data =
+        json!({"changed": true, "as_planned": !differs, "network": after, "log": o.output});
     Ok(shown)
 }
 

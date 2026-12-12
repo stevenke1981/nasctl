@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 /// Output of a command line, `None` without a usable `sh`.
-pub fn sh(line: &str, args: &[&str]) -> Option<String> {
+fn sh(line: &str, args: &[&str]) -> Option<String> {
     let o = Command::new("sh")
         .args(["-c", line, "sh"])
         .args(args)
@@ -17,18 +17,20 @@ pub fn sh(line: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
 }
 
-pub struct Nas {
-    pub folder: tempfile::TempDir,
+struct Nas {
+    folder: tempfile::TempDir,
     /// The folder as the shell sees it.
-    pub stage: String,
+    stage: String,
     account: String,
+    /// Folder that is searched for commands before all others.
+    commands: Option<String>,
 }
 
 const UP: &str = "nasctl-up.sh";
 const RD: &str = "nasctl-result";
 
 impl Nas {
-    pub fn new() -> Option<Self> {
+    fn new() -> Option<Self> {
         let folder = tempfile::Builder::new()
             .prefix("it's $HOME a `stage` ")
             .tempdir()
@@ -42,6 +44,7 @@ impl Nas {
             folder,
             stage,
             account: sh("id -un", &[]).unwrap(),
+            commands: None,
         })
     }
     fn at(&self, name: &str) -> PathBuf {
@@ -59,11 +62,12 @@ impl Nas {
             timeout_secs,
         }
         .render();
-        Self::spawn(&task)
-    }
-    pub fn spawn(task: &str) -> Child {
+        let path = match &self.commands {
+            Some(c) => format!("\nPATH={}:", quote(c)),
+            None => "\nPATH=".into(),
+        };
         Command::new("sh")
-            .args(["-c", task])
+            .args(["-c", &task.replacen("\nPATH=", &path, 1)])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -86,7 +90,7 @@ impl Nas {
     }
 }
 
-pub fn wait_until(child: &mut Child, file: &Path) {
+fn wait_until(child: &mut Child, file: &Path) {
     let begin = Instant::now();
     while std::fs::metadata(file).map_or(0, |m| m.len()) == 0 {
         assert!(child.try_wait().unwrap().is_none(), "ended without result");
@@ -112,6 +116,33 @@ fn output_and_exit_status_come_back() {
 #[test]
 fn a_job_is_stopped_at_its_timeout_with_its_children() {
     let Some(nas) = Nas::new() else { return };
+    stops_everything(&nas);
+}
+
+/// Git Bash has no `setsid`, the NAS does: Perl stands in for it.
+#[test]
+fn the_same_with_setsid() {
+    let Some(mut nas) = Nas::new() else { return };
+    let commands = tempfile::tempdir().unwrap();
+    let path = commands.path().to_str().unwrap().replace('\\', "/");
+    let script = "#!/bin/sh\necho x >>\"${0%/*}/used\"\n\
+                  exec perl -e 'use POSIX; POSIX::setsid(); exec @ARGV' \"$@\"\n";
+    std::fs::write(commands.path().join("setsid"), script).unwrap();
+    nas.commands = sh(
+        "perl -v >&2 && chmod +x \"$1/setsid\" && cd \"$1\" && pwd -P",
+        &[&path],
+    );
+    if nas.commands.is_none() {
+        return;
+    }
+    let o = nas.run("echo a; exit 9", 20).unwrap();
+    assert_eq!((o.exit, o.output.as_str()), (9, "a\n"));
+    stops_everything(&nas);
+    let used = std::fs::read_to_string(commands.path().join("used")).unwrap();
+    assert_eq!(used, "x\n".repeat(4));
+}
+
+fn stops_everything(nas: &Nas) {
     let file = nas.at("alive");
     let script = format!(
         "echo begin; (sleep 6; echo x >{}) & sleep 60",
@@ -142,10 +173,7 @@ fn long_output_is_cut_and_the_script_still_finishes() {
         .run("head -c 3000000 /dev/zero | tr '\\0' x; exit 5", 40)
         .unwrap();
     assert_eq!(o.exit, 5);
-    assert!(
-        o.output
-            .ends_with("xx\n[nasctl: output cut after 1 MiB]\n")
-    );
+    assert!(o.output.ends_with("xx\n[nasctl: output cut after 1 MiB]\n"));
     assert!(o.output.len() < OUTPUT_LIMIT + 100);
 }
 

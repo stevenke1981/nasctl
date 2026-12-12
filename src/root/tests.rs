@@ -42,9 +42,7 @@ fn nas(behaviour: Task) -> (FakeDsm, Arc<Mutex<State>>) {
     let s = state.clone();
     let dsm = FakeDsm::new().handle(move |c| {
         let mut s = s.lock().unwrap();
-        let paths = || -> Vec<String> {
-            serde_json::from_value(c.params["path"].clone()).unwrap()
-        };
+        let paths = || -> Vec<String> { serde_json::from_value(c.params["path"].clone()).unwrap() };
         Some(Ok(match (c.api.as_str(), c.method.as_str()) {
             ("SYNO.FileStation.List", "getinfo") => {
                 let records: Vec<Value> = paths()
@@ -56,7 +54,11 @@ fn nas(behaviour: Task) -> (FakeDsm, Arc<Mutex<State>>) {
                                 "additional": {"real_path": "/volume1/docker/.nasctl"}});
                         }
                         let inside = format!("{p}/");
-                        match s.files.iter().find(|f| f.0 == *p || f.0.starts_with(&inside)) {
+                        match s
+                            .files
+                            .iter()
+                            .find(|f| f.0 == *p || f.0.starts_with(&inside))
+                        {
                             Some(f) => json!({"path": p, "name": name, "isdir": f.0 != *p,
                                 "additional": {"size": f.1.len()}}),
                             None => json!({"path": p, "code": 408}),
@@ -96,7 +98,11 @@ fn nas(behaviour: Task) -> (FakeDsm, Arc<Mutex<State>>) {
                 let (mark, rd) = (value_of(&script, "mark="), value_of(&script, "rd="));
                 if behaviour != Task::NeverStarts {
                     s.files.clear();
-                    let mark = if behaviour == Task::Runs { &mark } else { "forged" };
+                    let mark = if behaviour == Task::Runs {
+                        &mark
+                    } else {
+                        "forged"
+                    };
                     s.files.push((
                         format!("/docker/.nasctl/{rd}/result"),
                         format!("{mark} ok 4 4\nout\n"),
@@ -157,7 +163,11 @@ impl Dsm for Named {
 }
 
 fn run(dsm: &FakeDsm, state: &Arc<Mutex<State>>) -> Result<RootOutput> {
-    TaskRunner.run(&Named(dsm.clone(), state.clone()), &config(), &job("echo hi"))
+    TaskRunner.run(
+        &Named(dsm.clone(), state.clone()),
+        &config(),
+        &job("echo hi"),
+    )
 }
 
 fn assert_clean(state: &Arc<Mutex<State>>) {
@@ -247,9 +257,11 @@ fn a_task_whose_creation_seemed_to_fail_is_found_by_name() {
 #[test]
 fn what_cannot_be_removed_is_reported() {
     let (dsm, state) = nas(Task::Runs);
-    let dsm = dsm
-        .fails("SYNO.Core.TaskScheduler", "delete", 100)
-        .fails("SYNO.FileStation.Delete", "start", 900);
+    let dsm = dsm.fails("SYNO.Core.TaskScheduler", "delete", 100).fails(
+        "SYNO.FileStation.Delete",
+        "start",
+        900,
+    );
     let o = run(&dsm, &state).unwrap();
     assert_eq!(o.exit, 4);
     assert!(o.output.starts_with("out\n[nasctl: left on the NAS"));
@@ -260,9 +272,8 @@ fn what_cannot_be_removed_is_reported() {
 #[test]
 fn a_rejected_sign_in_is_not_repeated_for_the_clean_up() {
     let (dsm, state) = nas(Task::Runs);
-    let dsm = dsm.handle(|c| {
-        (c.method == "run").then(|| Err(Error::SignIn("wrong password".into())))
-    });
+    let dsm =
+        dsm.handle(|c| (c.method == "run").then(|| Err(Error::SignIn("wrong password".into()))));
     let e = run(&dsm, &state).unwrap_err();
     assert_eq!(e.exit_code(), 4);
     assert!(e.to_string().contains("nothing could be removed"), "{e}");
@@ -287,8 +298,10 @@ fn a_missing_staging_folder_is_created_after_the_password_was_confirmed() {
         .handle(move |c| {
             (c.method == "getinfo").then(|| {
                 let code = if *m1.lock().unwrap() { 0 } else { 408 };
-                Ok(json!({"files": [{"path": "/docker/.nasctl", "isdir": true, "code": code,
-                    "additional": {"real_path": "/volume1/docker/.nasctl"}}]}))
+                Ok(
+                    json!({"files": [{"path": "/docker/.nasctl", "isdir": true, "code": code,
+                    "additional": {"real_path": "/volume1/docker/.nasctl"}}]}),
+                )
             })
         })
         .handle(move |c| {

@@ -351,7 +351,10 @@ mod tests {
         let create = &dsm.writes()[0];
         let schedule: Value =
             serde_json::from_str(create.params["schedule"].as_str().unwrap()).unwrap();
-        assert_eq!((&schedule["hour"], &schedule["minute"]), (&json!(3), &json!(30)));
+        assert_eq!(
+            (&schedule["hour"], &schedule["minute"]),
+            (&json!(3), &json!(30))
+        );
         assert_eq!(create.params["enable"], true);
     }
 

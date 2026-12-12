@@ -12,12 +12,18 @@ fn nas(code: &'static str) -> FakeDsm {
     FakeDsm::new().handle(move |c| {
         Some(Ok(match c.method.as_str() {
             "list" if !exists => json!({}),
-            "list" => json!({"u-1": {"name": "app", "status": status, "path": "/volume1/docker/app",
-                "share_path": "/docker/app", "containerIds": ["x"]}}),
+            "list" => {
+                json!({"u-1": {"name": "app", "status": status, "path": "/volume1/docker/app",
+                "share_path": "/docker/app", "containerIds": ["x"]}})
+            }
             "get" => json!({"content": COMPOSE, "containers": [{"Env": ["DB_PASSWORD=hunter2"]}]}),
             "getinfo" => {
                 let p = c.params["path"][0].as_str().unwrap();
-                let code = if folders.iter().any(|f| f == p) { 0 } else { 408 };
+                let code = if folders.iter().any(|f| f == p) {
+                    0
+                } else {
+                    408
+                };
                 json!({"files": [{"path": p, "isdir": true, "code": code}]})
             }
             "create" => {
