@@ -33,6 +33,18 @@ fn advisory_level(s: State) -> Level {
     }
 }
 
+fn advisory_findings(verdicts: &[Verdict]) -> Vec<Finding> {
+    let mut findings: Vec<Finding> = verdicts.iter().map(advisory_finding).collect();
+    // An advisory that does not name this branch is a note, unless none of them does: then
+    // nothing is known about this version.
+    if verdicts.iter().any(|v| v.state != State::Unknown) {
+        for f in findings.iter_mut().filter(|f| f.level == Level::Unreadable) {
+            f.level = Level::Note;
+        }
+    }
+    findings
+}
+
 fn advisory_finding(v: &Verdict) -> Finding {
     let detail = match (v.state, &v.fixed_in) {
         (State::Vulnerable, Some(f)) => format!("this version is affected; fixed in {f}"),
@@ -75,7 +87,7 @@ pub fn report(info: &SystemInfo, latest_dsm: &str) -> Outcome {
                     "this build of nasctl has no advisory data; the DSM version was not checked against any",
                 ));
             }
-            findings.extend(verdicts.iter().map(advisory_finding));
+            findings.extend(advisory_findings(&verdicts));
             if !latest_dsm.trim().is_empty() {
                 findings.push(match DsmVersion::parse(latest_dsm) {
                     None => Finding::new(
@@ -155,10 +167,22 @@ mod tests {
     }
 
     #[test]
-    fn no_advisory_data_is_not_a_clean_verdict() {
+    fn a_version_is_judged_by_the_advisories() {
+        for (version, exit, level) in [
+            ("DSM 7.2.1-69057 Update 5", 1, "failure"),
+            // No advisory knows this one.
+            ("DSM 9.0-99999", 1, "unreadable"),
+            // One advisory does not name 7.4, the others are fixed.
+            ("DSM 7.4.1-90080 Update 2", 0, "note"),
+        ] {
+            let o = run(&dsm(version).ctx(), &Args {}).unwrap();
+            assert_eq!(
+                (o.exit, &o.data["level"]),
+                (exit, &json!(level)),
+                "{version}"
+            );
+        }
         let o = run(&dsm("DSM 7.2.1-69057 Update 5").ctx(), &Args {}).unwrap();
-        assert_eq!(o.exit, 1);
-        assert_eq!(o.data["level"], "unreadable");
         assert!(
             o.text.contains("Model:   DS920+") && o.text.contains("2 d 2 h 10 min"),
             "{}",

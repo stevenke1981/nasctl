@@ -286,7 +286,7 @@ fn bad_arguments_are_a_result_the_model_can_read() {
 #[test]
 fn a_tool_call_runs_the_command_and_cannot_write() {
     let dsm = FakeDsm::new().on("SYNO.Core.System", "info", json!({
-        "firmware_ver": "DSM 7.2.1-69057 Update 5", "up_time": "10:00:00", "time": "2026-12-13 10:00:00",
+        "firmware_ver": "DSM 7.2.1-69057 Update 14", "up_time": "10:00:00", "time": "2026-12-13 10:00:00",
     }));
     let s = server(&dsm);
     let r = rpc(

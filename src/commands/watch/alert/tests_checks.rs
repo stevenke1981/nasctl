@@ -174,8 +174,11 @@ fn advisories_that_are_not_patched() {
         [
             ("dsm_vulnerable", Level::Critical),
             ("dsm_no_fix", Level::Warning),
-            ("dsm_advisory_unknown", Level::Warning)
         ]
     );
+    // Nothing is known about this version at all.
+    let unknown = conditions::verdict_findings(&v, &[verdict(State::Unknown, None)]);
+    assert_eq!(unknown[0].code, "dsm_advisory_unknown");
+    assert_eq!(unknown[0].level, Level::Warning);
     assert!(found[0].message.contains("install 7.2.1-69057 Update 8"));
 }

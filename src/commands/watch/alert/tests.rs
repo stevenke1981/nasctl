@@ -54,7 +54,7 @@ pub(super) fn with_nas(
         .on(
             "SYNO.Core.System",
             "info",
-            json!({"firmware_ver": "DSM 7.2.1-69057 Update 5", "up_time": uptime, "time": time}),
+            json!({"firmware_ver": "DSM 7.2.1-69057 Update 14", "up_time": uptime, "time": time}),
         )
         .on(
             "SYNO.Core.Security.Firewall",

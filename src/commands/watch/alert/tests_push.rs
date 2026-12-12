@@ -151,7 +151,7 @@ fn a_failed_post_keeps_everything_for_the_next_run() {
     hook.down.store(true, Ordering::SeqCst);
     let o = push_at(dir.path(), T0 + 600, &hook, |d| {
         firewall_off(d).on("SYNO.Core.System", "info", json!({
-            "firmware_ver": "DSM 7.2.1-69057 Update 5", "up_time": "0:05:00", "time": "2026-12-13 10:00:00"}))
+            "firmware_ver": "DSM 7.2.1-69057 Update 14", "up_time": "0:05:00", "time": "2026-12-13 10:00:00"}))
     });
     assert_eq!(o.data["push"]["status"], "failed");
     assert!(
