@@ -41,7 +41,7 @@ pub fn main() -> ExitCode {
             if cli.json {
                 print(&format!("{:#}\n", e.to_json()));
             }
-            eprintln!("nasctl: {}", safe(&e.to_string()));
+            eprintln!("nasctl: {}", message(&e.to_string()));
             ExitCode::from(e.exit_code())
         }
     }
@@ -54,6 +54,13 @@ fn execute(cli: &Cli) -> Result<Outcome> {
         _ => Config::load(path)?,
     };
     commands::run(&Ctx::new(config, cli.yes, cli.no_input)?, &cli.command)
+}
+
+/// Escaped, with the lines after the first indented: a name with a newline in it cannot look
+/// like a message of its own.
+fn message(text: &str) -> String {
+    let lines: Vec<String> = text.trim_end().split('\n').map(safe).collect();
+    lines.join("\n  ")
 }
 
 /// Like `print!`, but a closed pipe (`nasctl ... | head`) is not a crash.

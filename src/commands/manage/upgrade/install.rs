@@ -158,6 +158,12 @@ fn pre_check(dsm: &dyn Dsm) -> Result<Vec<String>> {
     collect(&answer, &mut notes);
     let (mut yes, mut no) = (false, false);
     verdict(&answer, &mut yes, &mut no);
+    if !yes && !no && is_pending(&answer) {
+        return Err(Error::failed(
+            "no update: DSM has not finished its pre-check, and nasctl cannot follow it; install \
+             this update in Control Panel",
+        ));
+    }
     if no || (noted && !yes) {
         return Err(Error::failed(format!(
             "DSM's pre-check does not allow this update: {}",
@@ -168,6 +174,24 @@ fn pre_check(dsm: &dyn Dsm) -> Result<Vec<String>> {
         notes.push("something to read that DSM does not spell out; see Control Panel".into());
     }
     Ok(notes)
+}
+
+/// An answer that only says that the check was started is not a result.
+fn is_pending(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => o.iter().any(|(key, v)| {
+            let key = key.to_lowercase();
+            key.contains("task")
+                || (key.contains("finish") && *v == false)
+                || (key == "progress" && !v.is_null())
+                || (key == "status"
+                    && v.as_str()
+                        .is_some_and(|s| ["running", "checking", "waiting"].contains(&s)))
+                || is_pending(v)
+        }),
+        Value::Array(a) => a.iter().any(is_pending),
+        _ => false,
+    }
 }
 
 /// Looks for `can_continue` at any depth: where it is differs between versions.
@@ -200,5 +224,31 @@ fn collect(v: &Value, notes: &mut Vec<String>) {
         Value::Array(a) => a.iter().for_each(|v| collect(v, notes)),
         Value::String(s) if !s.trim().is_empty() => notes.push(s.clone()),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::FakeDsm;
+
+    #[test]
+    fn a_check_that_only_started_is_no_approval() {
+        for answer in [
+            json!({"taskid": "a"}),
+            json!({"finished": false}),
+            json!({"data": {"status": "running"}}),
+        ] {
+            let dsm = FakeDsm::new().on("SYNO.Core.Upgrade.PreCheck", "start", answer.clone());
+            assert!(pre_check(&dsm).is_err(), "{answer}");
+        }
+        for answer in [
+            json!({}),
+            json!({"finished": true}),
+            json!({"can_continue": true}),
+        ] {
+            let dsm = FakeDsm::new().on("SYNO.Core.Upgrade.PreCheck", "start", answer.clone());
+            assert!(pre_check(&dsm).is_ok(), "{answer}");
+        }
     }
 }
