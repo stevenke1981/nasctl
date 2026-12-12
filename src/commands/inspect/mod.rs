@@ -1,11 +1,15 @@
 pub mod beep;
 pub mod discover;
+pub mod disk_check;
 pub mod exposure;
+pub mod finding;
 pub mod health;
 pub mod inventory;
 pub mod logs;
 pub mod pkg;
+pub mod raid;
 pub mod services;
+pub mod states;
 pub mod status;
 pub mod storage;
 pub mod volume;

@@ -3,8 +3,10 @@
 
 pub mod advisories;
 pub mod logs;
+pub mod packages;
 pub mod snapshots;
 pub mod storage;
+pub mod system;
 pub mod version;
 
 use serde_json::Value;
