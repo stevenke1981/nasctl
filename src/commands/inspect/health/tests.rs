@@ -29,8 +29,16 @@ fn utilization() -> Value {
 fn healthy() -> FakeDsm {
     FakeDsm::new()
         .on("SYNO.Storage.CGI.Storage", "load_info", healthy_storage())
-        .on("SYNO.Core.ExternalDevice.UPS", "get", json!({"enable": true, "status": "online", "battery_charge": 100}))
-        .on("SYNO.Core.Hardware.BeepControl", "get", json!({"beeping": false}))
+        .on(
+            "SYNO.Core.ExternalDevice.UPS",
+            "get",
+            json!({"enable": true, "status": "online", "battery_charge": 100}),
+        )
+        .on(
+            "SYNO.Core.Hardware.BeepControl",
+            "get",
+            json!({"beeping": false}),
+        )
         .on("SYNO.Core.System.Utilization", "get", utilization())
 }
 
@@ -57,7 +65,13 @@ fn a_healthy_nas_exits_0_and_only_reads() {
 fn a_disk_with_bad_sectors_in_a_normal_pool_is_flagged() {
     let mut st = healthy_storage();
     st["disks"][1]["unc"] = json!(24);
-    let o = run(&healthy().on("SYNO.Storage.CGI.Storage", "load_info", st).ctx(), &Args {}).unwrap();
+    let o = run(
+        &healthy()
+            .on("SYNO.Storage.CGI.Storage", "load_info", st)
+            .ctx(),
+        &Args {},
+    )
+    .unwrap();
     assert_eq!(o.exit, 1);
     assert_eq!(find(&o, "disk", "Drive 2")["level"], "warning");
     assert_eq!(find(&o, "pool", "pool_1")["level"], "warning");
@@ -72,7 +86,11 @@ fn a_crashed_volume_and_a_crash_beep_are_failures() {
     st["volumes"][0]["status"] = json!("crashed");
     let d = healthy()
         .on("SYNO.Storage.CGI.Storage", "load_info", st)
-        .on("SYNO.Core.Hardware.BeepControl", "get", json!({"beeping": true, "reason": "volume_crash"}));
+        .on(
+            "SYNO.Core.Hardware.BeepControl",
+            "get",
+            json!({"beeping": true, "reason": "volume_crash"}),
+        );
     let o = run(&d.ctx(), &Args {}).unwrap();
     assert_eq!(o.data["level"], "failure");
     assert!(o.text.starts_with("PROBLEM"));
@@ -84,10 +102,22 @@ fn a_crashed_volume_and_a_crash_beep_are_failures() {
 fn a_full_volume_is_a_warning_then_a_failure() {
     let mut st = healthy_storage();
     st["volumes"][0]["size"]["used"] = json!("920000000000");
-    let o = run(&healthy().on("SYNO.Storage.CGI.Storage", "load_info", st.clone()).ctx(), &Args {}).unwrap();
+    let o = run(
+        &healthy()
+            .on("SYNO.Storage.CGI.Storage", "load_info", st.clone())
+            .ctx(),
+        &Args {},
+    )
+    .unwrap();
     assert_eq!(find(&o, "volume", "volume_1")["level"], "warning");
     st["volumes"][0]["size"]["used"] = json!("970000000000");
-    let o = run(&healthy().on("SYNO.Storage.CGI.Storage", "load_info", st).ctx(), &Args {}).unwrap();
+    let o = run(
+        &healthy()
+            .on("SYNO.Storage.CGI.Storage", "load_info", st)
+            .ctx(),
+        &Args {},
+    )
+    .unwrap();
     assert_eq!(find(&o, "volume", "volume_1")["level"], "failure");
 }
 
@@ -99,7 +129,12 @@ fn a_part_that_cannot_be_read_is_shown_and_the_rest_is_kept() {
     assert_eq!(o.data["level"], "unreadable");
     assert!(o.text.starts_with("UNKNOWN"), "{}", o.text);
     assert_eq!(find(&o, "storage", "pools")["level"], "unreadable");
-    assert!(find(&o, "storage", "pools")["detail"].as_str().unwrap().contains("insufficient privilege"));
+    assert!(
+        find(&o, "storage", "pools")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("insufficient privilege")
+    );
     assert_eq!(find(&o, "cpu", "CPU")["level"], "ok");
 }
 
@@ -118,21 +153,40 @@ fn ups_states() {
     let f = |v: Value| parts::ups(Ok(v)).level;
     assert_eq!(f(json!({"enable": false})), Level::Note);
     assert_eq!(f(json!({"enable": true, "status": "OL"})), Level::Ok);
-    assert_eq!(f(json!({"enable": true, "status": "on_battery"})), Level::Warning);
-    assert_eq!(f(json!({"enable": true, "status": "low_battery"})), Level::Failure);
+    assert_eq!(
+        f(json!({"enable": true, "status": "on_battery"})),
+        Level::Warning
+    );
+    assert_eq!(
+        f(json!({"enable": true, "status": "low_battery"})),
+        Level::Failure
+    );
     assert_eq!(f(json!({"enable": true})), Level::Unreadable);
     assert_eq!(f(json!({"status": "online"})), Level::Unreadable);
-    assert_eq!(f(json!({"enable": true, "status": "online", "battery_charge": 20})), Level::Warning);
-    assert_eq!(parts::ups(Err(crate::error::Error::failed("x"))).level, Level::Unreadable);
+    assert_eq!(
+        f(json!({"enable": true, "status": "online", "battery_charge": 20})),
+        Level::Warning
+    );
+    assert_eq!(
+        parts::ups(Err(crate::error::Error::failed("x"))).level,
+        Level::Unreadable
+    );
 }
 
 #[test]
 fn memory_pressure_and_swap_are_noticed() {
-    let u = Utilization::parse(&json!({"cpu": {"user_load": 95, "system_load": 3, "other_load": 0},
+    let u = Utilization::parse(
+        &json!({"cpu": {"user_load": 95, "system_load": 3, "other_load": 0},
         "memory": {"total_real": 1000, "avail_real": 10, "cached": 20, "buffer": 10,
-                   "total_swap": 1000, "avail_swap": 100}}));
+                   "total_swap": 1000, "avail_swap": 100}}),
+    );
     let f = parts::resources(Ok(u));
-    let level = |a: &str, s: &str| f.iter().find(|x| x.area == a && x.subject == s).unwrap().level;
+    let level = |a: &str, s: &str| {
+        f.iter()
+            .find(|x| x.area == a && x.subject == s)
+            .unwrap()
+            .level
+    };
     assert_eq!(level("cpu", "CPU"), Level::Warning);
     assert_eq!(level("memory", "memory"), Level::Warning);
     assert_eq!(level("memory", "swap"), Level::Warning);

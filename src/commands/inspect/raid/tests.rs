@@ -34,10 +34,20 @@ fn a_complete_raid5_can_lose_one_disk() {
         "raid_5",
         "normal",
         3,
-        &[("sata1", 0, "normal"), ("sata2", 1, "normal"), ("sata3", 2, "normal")],
+        &[
+            ("sata1", 0, "normal"),
+            ("sata2", 1, "normal"),
+            ("sata3", 2, "normal"),
+        ],
     ));
     assert_eq!(r.level, Level::Ok);
-    assert_eq!(r.margin, Margin::Spare { disks: 1, certain: true });
+    assert_eq!(
+        r.margin,
+        Margin::Spare {
+            disks: 1,
+            certain: true
+        }
+    );
     assert!(r.next_step.contains("not a backup"));
     assert_eq!(r.volumes, ["volume_1 (normal)"]);
 }
@@ -52,8 +62,18 @@ fn a_missing_member_is_named_by_position_and_uses_up_the_margin() {
     ));
     assert_eq!(r.level, Level::Failure);
     assert_eq!(r.raids[0].missing_slots, Some(vec![1]));
-    assert_eq!(r.margin, Margin::Spare { disks: 0, certain: true });
-    assert!(r.explanation.contains("array position(s) 1 empty"), "{}", r.explanation);
+    assert_eq!(
+        r.margin,
+        Margin::Spare {
+            disks: 0,
+            certain: true
+        }
+    );
+    assert!(
+        r.explanation.contains("array position(s) 1 empty"),
+        "{}",
+        r.explanation
+    );
     assert!(r.next_step.contains("Back up"), "{}", r.next_step);
     assert!(!r.next_step.contains("Do not initialize or format"));
 }
@@ -84,9 +104,19 @@ fn a_present_member_that_is_not_normal_counts_as_lost() {
     ));
     assert_eq!(r.raids[0].healthy, 3);
     assert_eq!(r.raids[0].missing_slots, Some(vec![]));
-    assert_eq!(r.margin, Margin::Spare { disks: 1, certain: true });
+    assert_eq!(
+        r.margin,
+        Margin::Spare {
+            disks: 1,
+            certain: true
+        }
+    );
     assert_eq!(r.level, Level::Failure);
-    assert!(r.explanation.contains("Drive 2 is crashed"), "{}", r.explanation);
+    assert!(
+        r.explanation.contains("Drive 2 is crashed"),
+        "{}",
+        r.explanation
+    );
 }
 
 #[test]
@@ -102,21 +132,42 @@ fn tolerance_by_type() {
 
 #[test]
 fn raid10_with_two_lost_is_unknown_not_exceeded() {
-    let r = one(&storage("raid_10", "degrade", 4, &[("sata1", 0, "normal"), ("sata2", 1, "normal")]));
+    let r = one(&storage(
+        "raid_10",
+        "degrade",
+        4,
+        &[("sata1", 0, "normal"), ("sata2", 1, "normal")],
+    ));
     assert_eq!(r.margin, Margin::Unknown);
     assert_eq!(r.level, Level::Failure);
     let r = one(&storage(
         "raid_10",
         "normal",
         4,
-        &[("sata1", 0, "normal"), ("sata2", 1, "normal"), ("sata3", 2, "normal"), ("sata4", 3, "normal")],
+        &[
+            ("sata1", 0, "normal"),
+            ("sata2", 1, "normal"),
+            ("sata3", 2, "normal"),
+            ("sata4", 3, "normal"),
+        ],
     ));
-    assert_eq!(r.margin, Margin::Spare { disks: 1, certain: false });
+    assert_eq!(
+        r.margin,
+        Margin::Spare {
+            disks: 1,
+            certain: false
+        }
+    );
 }
 
 #[test]
 fn an_unknown_type_stays_unknown_and_the_pool_is_still_complete() {
-    let r = one(&storage("raid_xyz", "normal", 2, &[("sata1", 0, "normal"), ("sata2", 1, "normal")]));
+    let r = one(&storage(
+        "raid_xyz",
+        "normal",
+        2,
+        &[("sata1", 0, "normal"), ("sata2", 1, "normal")],
+    ));
     assert_eq!(r.margin, Margin::Unknown);
     assert_eq!(r.level, Level::Ok);
     assert!(r.explanation.contains("not known to nasctl"));
@@ -142,11 +193,20 @@ fn reuse_arrays_are_old_arrays_and_never_ok() {
 
 #[test]
 fn a_member_disk_with_bad_sectors_is_not_hidden_by_a_normal_pool() {
-    let mut s = storage("raid_1", "normal", 2, &[("sata1", 0, "normal"), ("sata2", 1, "normal")]);
+    let mut s = storage(
+        "raid_1",
+        "normal",
+        2,
+        &[("sata1", 0, "normal"), ("sata2", 1, "normal")],
+    );
     s.disks[1].bad_sectors = Some(120);
     let r = one(&s);
     assert_eq!(r.level, Level::Warning);
-    assert!(r.disk_problems[0].starts_with("Drive 2:"), "{:?}", r.disk_problems);
+    assert!(
+        r.disk_problems[0].starts_with("Drive 2:"),
+        "{:?}",
+        r.disk_problems
+    );
     assert!(r.next_step.contains("member disk reports trouble"));
 }
 
@@ -156,11 +216,19 @@ fn missing_numbers_do_not_make_up_good_news_or_bad_news() {
     let r = one(&storage("raid_5", "normal", 0, &[("sata1", 0, "normal")]));
     assert_eq!(r.margin, Margin::Unknown);
     // No member list but a count of normal devices.
-    let s = Storage::parse(&json!({"storagePools": [{"id": "pool_1", "status": "normal",
-        "device_type": "raid_5", "raids": [{"designedDiskCount": 3, "normalDevCount": 3}]}]}));
+    let s = Storage::parse(
+        &json!({"storagePools": [{"id": "pool_1", "status": "normal",
+        "device_type": "raid_5", "raids": [{"designedDiskCount": 3, "normalDevCount": 3}]}]}),
+    );
     let r = one(&s);
     assert_eq!(r.raids[0].missing_slots, None);
-    assert_eq!(r.margin, Margin::Spare { disks: 1, certain: true });
+    assert_eq!(
+        r.margin,
+        Margin::Spare {
+            disks: 1,
+            certain: true
+        }
+    );
     // No status at all.
     let s = Storage::parse(&json!({"storagePools": [{"id": "pool_1"}]}));
     assert_eq!(one(&s).level, Level::Unreadable);
@@ -172,7 +240,11 @@ fn rebuilding_is_a_warning_with_a_reason_to_wait() {
         "raid_5",
         "repairing",
         3,
-        &[("sata1", 0, "normal"), ("sata2", 1, "normal"), ("sata3", 2, "normal")],
+        &[
+            ("sata1", 0, "normal"),
+            ("sata2", 1, "normal"),
+            ("sata3", 2, "normal"),
+        ],
     ));
     assert_eq!(r.level, Level::Warning);
     assert!(r.next_step.contains("Let it finish"));

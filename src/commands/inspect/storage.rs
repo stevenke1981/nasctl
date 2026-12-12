@@ -20,8 +20,16 @@ fn pool_text(p: &PoolReport) -> String {
     let mut t = format!(
         "{}  {}  status {}  [{}]\n",
         safe(&p.id),
-        if p.kind.is_empty() { "unknown RAID type".to_string() } else { safe(&p.kind) },
-        if p.status.is_empty() { "not reported".to_string() } else { safe(&p.status) },
+        if p.kind.is_empty() {
+            "unknown RAID type".to_string()
+        } else {
+            safe(&p.kind)
+        },
+        if p.status.is_empty() {
+            "not reported".to_string()
+        } else {
+            safe(&p.status)
+        },
         p.level.label()
     );
     for r in &p.raids {
@@ -38,7 +46,11 @@ fn pool_text(p: &PoolReport) -> String {
             safe(&r.path),
             r.healthy,
             r.designed,
-            if slots.is_empty() { "not listed".to_string() } else { slots.join(", ") }
+            if slots.is_empty() {
+                "not listed".to_string()
+            } else {
+                slots.join(", ")
+            }
         );
     }
     if !p.volumes.is_empty() {
@@ -57,7 +69,11 @@ pub fn report(s: &Storage) -> Outcome {
     let mut level = pools.iter().map(|p| p.level).min().unwrap_or(Level::Ok);
     let mut text = String::new();
     let mut volumes_without_pool = Vec::new();
-    for v in s.volumes.iter().filter(|v| !pools.iter().any(|p| p.id == v.pool)) {
+    for v in s
+        .volumes
+        .iter()
+        .filter(|v| !pools.iter().any(|p| p.id == v.pool))
+    {
         let l = states::classify(&v.status);
         level = level.min(l);
         volumes_without_pool.push(json!({"id": v.id, "status": v.status, "level": l}));
@@ -66,8 +82,10 @@ pub fn report(s: &Storage) -> Outcome {
     for d in s.disks.iter().filter(|d| d.pool.is_empty()) {
         let a = disk_check::assess(d);
         level = level.min(a.level);
-        unused.push(json!({"id": d.id, "name": d.name, "model": d.model, "level": a.level,
-                           "facts": a.facts, "problems": a.problems}));
+        unused.push(
+            json!({"id": d.id, "name": d.name, "model": d.model, "level": a.level,
+                           "facts": a.facts, "problems": a.problems}),
+        );
     }
     if s.pools.is_empty() && s.disks.is_empty() {
         // An empty answer is not a NAS without storage.
@@ -96,7 +114,11 @@ pub fn report(s: &Storage) -> Outcome {
             safe(&d.name),
             safe(&d.model),
             a.facts,
-            if a.problems.is_empty() { String::new() } else { format!(" [{}]", safe(&a.problems.join("; "))) }
+            if a.problems.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", safe(&a.problems.join("; ")))
+            }
         );
     }
     text = format!("{}\n\n{text}", verdict(level));
@@ -167,7 +189,8 @@ mod tests {
 
     #[test]
     fn names_from_the_nas_cannot_move_the_cursor() {
-        let s = Storage::parse(&json!({"storagePools": [{"id": "pool\u{1b}[2J", "status": "normal"}]}));
+        let s =
+            Storage::parse(&json!({"storagePools": [{"id": "pool\u{1b}[2J", "status": "normal"}]}));
         assert!(!report(&s).text.contains('\u{1b}'));
     }
 }

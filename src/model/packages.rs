@@ -82,7 +82,10 @@ mod tests {
         assert_eq!(p.len(), 3);
         assert!(p[0].running());
         assert_eq!(p[0].startable, Some(true));
-        assert_eq!((p[1].name.as_str(), p[1].version.as_str()), ("SynoFinder", "3"));
+        assert_eq!(
+            (p[1].name.as_str(), p[1].version.as_str()),
+            ("SynoFinder", "3")
+        );
         assert_eq!(p[1].startable, Some(false));
         assert_eq!((p[2].status.as_str(), p[2].startable), ("", None));
         assert!(parse(&Value::Null).is_empty());

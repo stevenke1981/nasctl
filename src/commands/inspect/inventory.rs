@@ -14,7 +14,11 @@ pub struct Args {}
 
 /// DSM puts `additional` fields in the item or under `additional`.
 fn extra<'a>(v: &'a Value, key: &str) -> &'a Value {
-    if v[key].is_null() { &v["additional"][key] } else { &v[key] }
+    if v[key].is_null() {
+        &v["additional"][key]
+    } else {
+        &v[key]
+    }
 }
 
 fn flag(v: &Value) -> Option<bool> {
@@ -71,7 +75,9 @@ fn containers(ctx: &Ctx) -> Result<Vec<Value>> {
     Ok(list(&v, "containers")
         .iter()
         .map(|c| {
-            let status = Some(text(c, "status")).filter(|s| !s.is_empty()).unwrap_or_else(|| text(c, "state"));
+            let status = Some(text(c, "status"))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| text(c, "state"));
             json!({"name": text(c, "name"), "image": text(c, "image"), "status": status})
         })
         .collect())
@@ -120,10 +126,20 @@ impl Section {
             Section::Items(items) => {
                 let mut rows = vec![header.iter().map(|h| h.to_string()).collect::<Vec<_>>()];
                 rows.extend(items.iter().map(row));
-                format!("{title} ({})\n{}\n", items.len(), if items.is_empty() { "  none\n".into() } else { table(&rows) })
+                format!(
+                    "{title} ({})\n{}\n",
+                    items.len(),
+                    if items.is_empty() {
+                        "  none\n".into()
+                    } else {
+                        table(&rows)
+                    }
+                )
             }
             Section::Absent(why) => format!("{title}\n  not available: {why}\n\n"),
-            Section::Unreadable(e) => format!("{title}\n  UNREADABLE: {}\n\n", safe(&e.to_string())),
+            Section::Unreadable(e) => {
+                format!("{title}\n  UNREADABLE: {}\n\n", safe(&e.to_string()))
+            }
         }
     }
 }
@@ -150,7 +166,11 @@ pub fn run(ctx: &Ctx, _args: &Args) -> Result<Outcome> {
     let containers = section(containers(ctx), "Container Manager is not installed");
     let tasks = section(tasks(ctx), "no Task Scheduler");
     let mut findings: Vec<Finding> = Vec::new();
-    for (name, s) in [("shared folders", &shares), ("users", &users), ("scheduled tasks", &tasks)] {
+    for (name, s) in [
+        ("shared folders", &shares),
+        ("users", &users),
+        ("scheduled tasks", &tasks),
+    ] {
         if let Section::Unreadable(e) = s {
             findings.push(unreadable("inventory", name, e));
         }
@@ -160,13 +180,21 @@ pub fn run(ctx: &Ctx, _args: &Args) -> Result<Outcome> {
     }
 
     // Packages, each with the advisories that name it.
-    let version = SystemInfo::load(ctx.dsm.as_ref()).ok().and_then(|i| i.version);
+    let version = SystemInfo::load(ctx.dsm.as_ref())
+        .ok()
+        .and_then(|i| i.version);
     let pkgs = packages::load(ctx.dsm.as_ref());
     let (pkg_json, pkg_text) = match &pkgs {
-        Err(e) if e.is_unsupported() => (json!({"absent": "no package center"}), "Packages\n  not available\n\n".to_string()),
+        Err(e) if e.is_unsupported() => (
+            json!({"absent": "no package center"}),
+            "Packages\n  not available\n\n".to_string(),
+        ),
         Err(e) => {
             findings.push(unreadable("inventory", "packages", e));
-            (json!({"unreadable": e.to_string()}), format!("Packages\n  UNREADABLE: {}\n\n", safe(&e.to_string())))
+            (
+                json!({"unreadable": e.to_string()}),
+                format!("Packages\n  UNREADABLE: {}\n\n", safe(&e.to_string())),
+            )
         }
         Ok(list) => {
             if version.is_none() && !list.is_empty() {
@@ -178,14 +206,26 @@ pub fn run(ctx: &Ctx, _args: &Args) -> Result<Outcome> {
                 ));
             }
             let mut items = Vec::new();
-            let mut rows = vec![["PACKAGE", "VERSION", "STATUS", "STOPPABLE", "ADVISORY"].map(String::from).to_vec()];
+            let mut rows = vec![
+                ["PACKAGE", "VERSION", "STATUS", "STOPPABLE", "ADVISORY"]
+                    .map(String::from)
+                    .to_vec(),
+            ];
             for p in list {
-                let verdicts: Vec<Verdict> = version.map_or(Vec::new(), |v| advisories::package(&p.id, &p.version, &v));
+                let verdicts: Vec<Verdict> =
+                    version.map_or(Vec::new(), |v| advisories::package(&p.id, &p.version, &v));
                 let state = advisories::overall(&verdicts);
                 let advice = if verdicts.is_empty() {
                     "none tracked".to_string()
                 } else {
-                    format!("{state:?}: {}", verdicts.iter().map(|v| v.advisory).collect::<Vec<_>>().join(", "))
+                    format!(
+                        "{state:?}: {}",
+                        verdicts
+                            .iter()
+                            .map(|v| v.advisory)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
                 };
                 if !verdicts.is_empty() {
                     let level = match state {
@@ -198,13 +238,26 @@ pub fn run(ctx: &Ctx, _args: &Args) -> Result<Outcome> {
                 rows.push(vec![
                     p.id.clone(),
                     p.version.clone(),
-                    if p.status.is_empty() { "?".into() } else { p.status.clone() },
-                    p.startable.map_or("?".into(), |s| if s { "yes".into() } else { "no (part of DSM)".into() }),
+                    if p.status.is_empty() {
+                        "?".into()
+                    } else {
+                        p.status.clone()
+                    },
+                    p.startable.map_or("?".into(), |s| {
+                        if s {
+                            "yes".into()
+                        } else {
+                            "no (part of DSM)".into()
+                        }
+                    }),
                     advice,
                 ]);
                 items.push(json!({"package": p, "advisories": verdicts}));
             }
-            (json!({"items": items}), format!("Packages ({})\n{}\n", list.len(), table(&rows)))
+            (
+                json!({"items": items}),
+                format!("Packages ({})\n{}\n", list.len(), table(&rows)),
+            )
         }
     };
 
@@ -226,7 +279,9 @@ pub fn run(ctx: &Ctx, _args: &Args) -> Result<Outcome> {
     }
 
     let mut text = String::new();
-    text += &shares.text("Shared folders", &["NAME", "PATH"], |s| vec![cell(s, "name"), cell(s, "path")]);
+    text += &shares.text("Shared folders", &["NAME", "PATH"], |s| {
+        vec![cell(s, "name"), cell(s, "path")]
+    });
     text += &pkg_text;
     text += &users.text("Users", &["NAME", "STATE", "2-STEP"], |u| {
         vec![cell(u, "name"), cell(u, "state"), yes_no(u, "two_step")]
@@ -234,13 +289,32 @@ pub fn run(ctx: &Ctx, _args: &Args) -> Result<Outcome> {
     text += &containers.text("Containers", &["NAME", "IMAGE", "STATUS"], |c| {
         vec![cell(c, "name"), cell(c, "image"), cell(c, "status")]
     });
-    text += &tasks.text("Scheduled tasks", &["ID", "NAME", "OWNER", "ENABLED"], |t| {
-        vec![cell(t, "id"), cell(t, "name"), cell(t, "owner"), yes_no(t, "enabled")]
-    });
+    text += &tasks.text(
+        "Scheduled tasks",
+        &["ID", "NAME", "OWNER", "ENABLED"],
+        |t| {
+            vec![
+                cell(t, "id"),
+                cell(t, "name"),
+                cell(t, "owner"),
+                yes_no(t, "enabled"),
+            ]
+        },
+    );
     for f in findings.iter().filter(|f| f.level.needs_attention()) {
-        text += &format!("{}: {} {}: {}\n", f.level.label(), f.area, safe(&f.subject), safe(&f.detail));
+        text += &format!(
+            "{}: {} {}: {}\n",
+            f.level.label(),
+            f.area,
+            safe(&f.subject),
+            safe(&f.detail)
+        );
     }
-    let level = if findings.is_empty() { Level::Ok } else { worst(&findings) };
+    let level = if findings.is_empty() {
+        Level::Ok
+    } else {
+        worst(&findings)
+    };
     Ok(Outcome::new(
         json!({"level": level, "verdict": verdict(level), "shares": shares.json(),
                "packages": pkg_json, "users": users.json(), "containers": containers.json(),
@@ -257,17 +331,41 @@ mod tests {
 
     fn dsm() -> FakeDsm {
         FakeDsm::new()
-            .on("SYNO.Core.System", "info", json!({"firmware_ver": "7.2.1-69057-5"}))
-            .on("SYNO.FileStation.List", "list_share", json!({"shares": [{"name": "docs\u{1b}[31m", "path": "/docs"}]}))
-            .on("SYNO.Core.Package", "list", json!({"packages": [
+            .on(
+                "SYNO.Core.System",
+                "info",
+                json!({"firmware_ver": "7.2.1-69057-5"}),
+            )
+            .on(
+                "SYNO.FileStation.List",
+                "list_share",
+                json!({"shares": [{"name": "docs\u{1b}[31m", "path": "/docs"}]}),
+            )
+            .on(
+                "SYNO.Core.Package",
+                "list",
+                json!({"packages": [
                 {"id": "Docker", "name": "Container Manager", "version": "1.0",
-                 "additional": {"status": "running", "startable": true}}]}))
-            .on("SYNO.Core.User", "list", json!({"users": [
+                 "additional": {"status": "running", "startable": true}}]}),
+            )
+            .on(
+                "SYNO.Core.User",
+                "list",
+                json!({"users": [
                 {"name": "admin", "expired": "normal", "2fa_status": true},
                 {"name": "kim", "expired": "now", "2fa_status": false},
-                {"name": "lee", "expired": "normal", "2fa_status": false}]}))
-            .on("SYNO.Docker.Container", "list", json!({"containers": [{"name": "web", "image": "nginx", "status": "running"}]}))
-            .on("SYNO.Core.TaskScheduler", "list", json!({"tasks": [{"id": 3, "name": "backup", "owner": "root", "enable": true}]}))
+                {"name": "lee", "expired": "normal", "2fa_status": false}]}),
+            )
+            .on(
+                "SYNO.Docker.Container",
+                "list",
+                json!({"containers": [{"name": "web", "image": "nginx", "status": "running"}]}),
+            )
+            .on(
+                "SYNO.Core.TaskScheduler",
+                "list",
+                json!({"tasks": [{"id": 3, "name": "backup", "owner": "root", "enable": true}]}),
+            )
     }
 
     #[test]
@@ -277,24 +375,45 @@ mod tests {
         assert!(!o.text.contains('\u{1b}'), "{:?}", o.text);
         assert_eq!(o.data["shares"]["items"][0]["name"], "docs\u{1b}[31m");
         assert!(o.text.contains("Container Manager") || o.text.contains("Docker"));
-        assert!(o.text.contains("1 of 2 active accounts") || o.data["findings"].to_string().contains("1 of 2"));
+        assert!(
+            o.text.contains("1 of 2 active accounts")
+                || o.data["findings"].to_string().contains("1 of 2")
+        );
         assert_eq!(o.data["users"]["items"][1]["state"], "disabled");
         assert_eq!(o.data["tasks"]["items"][0]["owner"], "root");
         assert!(d.writes().is_empty());
-        let call = d.calls().into_iter().find(|c| c.api == "SYNO.Core.User").unwrap();
+        let call = d
+            .calls()
+            .into_iter()
+            .find(|c| c.api == "SYNO.Core.User")
+            .unwrap();
         assert_eq!(call.params["limit"], -1);
         assert_eq!(call.params["additional"], json!(["expired", "2fa_status"]));
     }
 
     #[test]
     fn a_section_that_fails_is_marked_and_the_rest_stays() {
-        let d = dsm().fails("SYNO.Core.User", "list", 105).fails("SYNO.Docker.Container", "list", 102);
+        let d =
+            dsm()
+                .fails("SYNO.Core.User", "list", 105)
+                .fails("SYNO.Docker.Container", "list", 102);
         let o = run(&d.ctx(), &Args {}).unwrap();
         assert_eq!(o.exit, 1);
         assert!(o.text.contains("UNREADABLE"), "{}", o.text);
-        assert!(o.text.contains("not available: Container Manager is not installed"));
-        assert_eq!(o.data["users"]["unreadable"].as_str().unwrap().contains("105"), true);
-        assert_eq!(o.data["containers"]["absent"], "Container Manager is not installed");
+        assert!(
+            o.text
+                .contains("not available: Container Manager is not installed")
+        );
+        assert!(
+            o.data["users"]["unreadable"]
+                .as_str()
+                .unwrap()
+                .contains("105")
+        );
+        assert_eq!(
+            o.data["containers"]["absent"],
+            "Container Manager is not installed"
+        );
         assert_eq!(o.data["shares"]["items"].as_array().unwrap().len(), 1);
     }
 
@@ -303,6 +422,10 @@ mod tests {
         let d = dsm().fails("SYNO.Core.System", "info", 105);
         let o = run(&d.ctx(), &Args {}).unwrap();
         assert_eq!(o.exit, 1);
-        assert!(o.data["findings"].to_string().contains("no package was checked"));
+        assert!(
+            o.data["findings"]
+                .to_string()
+                .contains("no package was checked")
+        );
     }
 }

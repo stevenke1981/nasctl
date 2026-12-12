@@ -40,9 +40,16 @@ fn advisory_finding(v: &Verdict) -> Finding {
         (State::NoFix, _) => "affected, and Synology offers no fix for this branch".into(),
         (State::Patched, _) => "affected releases are fixed in this version".into(),
         (State::NotAffected, _) => "this version is not affected".into(),
-        (State::Unknown, _) => "the advisory says nothing about this version; it may be affected".into(),
+        (State::Unknown, _) => {
+            "the advisory says nothing about this version; it may be affected".into()
+        }
     };
-    Finding::new(advisory_level(v.state), "advisory", format!("{} {}", v.advisory, v.url), detail)
+    Finding::new(
+        advisory_level(v.state),
+        "advisory",
+        format!("{} {}", v.advisory, v.url),
+        detail,
+    )
 }
 
 pub fn report(info: &SystemInfo, latest_dsm: &str) -> Outcome {
@@ -53,7 +60,10 @@ pub fn report(info: &SystemInfo, latest_dsm: &str) -> Outcome {
             Level::Unreadable,
             "dsm",
             "version",
-            format!("cannot read the DSM version from {:?}; advisories were not checked", info.firmware),
+            format!(
+                "cannot read the DSM version from {:?}; advisories were not checked",
+                info.firmware
+            ),
         )),
         Some(v) => {
             verdicts = advisories::dsm(&v);
@@ -91,15 +101,27 @@ pub fn report(info: &SystemInfo, latest_dsm: &str) -> Outcome {
         }
     }
     let level = worst(&findings);
-    let overall = if verdicts.is_empty() { Level::Unreadable } else { level };
-    let or_unknown = |s: &str| if s.is_empty() { "not reported".to_string() } else { safe(s) };
+    let overall = if verdicts.is_empty() {
+        Level::Unreadable
+    } else {
+        level
+    };
+    let or_unknown = |s: &str| {
+        if s.is_empty() {
+            "not reported".to_string()
+        } else {
+            safe(s)
+        }
+    };
     let mut text = format!(
         "Model:   {}\nDSM:     {}\nCPU:     {}{}\nMemory:  {}\nUptime:  {}\nNAS time: {}\n\n{}\n\n{}",
         or_unknown(&info.model),
         or_unknown(&info.firmware),
         or_unknown(&info.cpu),
-        info.cpu_cores.map_or(String::new(), |c| format!(", {c} cores")),
-        info.ram_mb.map_or("not reported".into(), |m| format!("{m} MB")),
+        info.cpu_cores
+            .map_or(String::new(), |c| format!(", {c} cores")),
+        info.ram_mb
+            .map_or("not reported".into(), |m| format!("{m} MB")),
         info.uptime_secs.map_or("not reported".into(), uptime_text),
         or_unknown(&info.time),
         verdict(overall),
@@ -137,7 +159,11 @@ mod tests {
         let o = run(&dsm("DSM 7.2.1-69057 Update 5").ctx(), &Args {}).unwrap();
         assert_eq!(o.exit, 1);
         assert_eq!(o.data["level"], "unreadable");
-        assert!(o.text.contains("Model:   DS920+") && o.text.contains("2 d 2 h 10 min"), "{}", o.text);
+        assert!(
+            o.text.contains("Model:   DS920+") && o.text.contains("2 d 2 h 10 min"),
+            "{}",
+            o.text
+        );
         assert!(!o.text.contains("SN-SECRET") && !o.data.to_string().contains("SN-SECRET"));
     }
 

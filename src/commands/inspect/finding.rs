@@ -122,11 +122,17 @@ mod tests {
     #[test]
     fn an_unreadable_part_outranks_a_warning_and_nothing_is_not_ok() {
         let f = |l| Finding::new(l, "a", "b", "c");
-        assert_eq!(worst(&[f(Level::Ok), f(Level::Unreadable), f(Level::Warning)]), Level::Unreadable);
+        assert_eq!(
+            worst(&[f(Level::Ok), f(Level::Unreadable), f(Level::Warning)]),
+            Level::Unreadable
+        );
         assert_eq!(worst(&[]), Level::Unreadable);
         assert!(!Level::Note.needs_attention());
         assert_eq!(Level::Warning.exit(), 1);
         let text = render(&[f(Level::Ok), f(Level::Failure)]);
-        assert!(text.lines().nth(1).unwrap().starts_with("PROBLEM"), "{text}");
+        assert!(
+            text.lines().nth(1).unwrap().starts_with("PROBLEM"),
+            "{text}"
+        );
     }
 }

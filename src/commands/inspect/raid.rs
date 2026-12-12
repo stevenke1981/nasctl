@@ -25,11 +25,23 @@ fn combine(a: Margin, b: Margin) -> Margin {
     match (a, b) {
         (Exceeded, _) | (_, Exceeded) => Exceeded,
         (Unknown, _) | (_, Unknown) => Unknown,
-        (Spare { disks: x, certain: cx }, Spare { disks: y, certain: cy }) => {
+        (
+            Spare {
+                disks: x,
+                certain: cx,
+            },
+            Spare {
+                disks: y,
+                certain: cy,
+            },
+        ) => {
             if x != y {
                 if x < y { a } else { b }
             } else {
-                Spare { disks: x, certain: cx && cy }
+                Spare {
+                    disks: x,
+                    certain: cx && cy,
+                }
             }
         }
     }
@@ -42,9 +54,7 @@ fn tolerance(kind: &str, designed: u64) -> Option<(u64, bool)> {
         "raid_5" | "raid_f1" | "shr_with_1_disk_protect" => Some((1, true)),
         "raid_6" | "shr_with_2_disk_protect" => Some((2, true)),
         "raid_1" => Some((designed.saturating_sub(1), true)),
-        "raid_0" | "basic" | "raid_linear" | "jbod" | "shr_without_disk_protect" => {
-            Some((0, true))
-        }
+        "raid_0" | "basic" | "raid_linear" | "jbod" | "shr_without_disk_protect" => Some((0, true)),
         // One failure is safe; a second is survivable only when it is in another mirror pair.
         "raid_10" => Some((1, false)),
         _ => None,
@@ -125,12 +135,17 @@ fn raid_report(pool: &Pool, raid: &Raid, disks: &[Disk]) -> RaidReport {
     } else {
         ok
     };
-    let present = if members.is_empty() { raid.normal } else { members.len() as u64 };
-    let missing_slots = (!members.is_empty() && members.iter().all(|m| m.slot.is_some())).then(|| {
-        (0..raid.designed)
-            .filter(|p| !members.iter().any(|m| m.slot == Some(*p)))
-            .collect()
-    });
+    let present = if members.is_empty() {
+        raid.normal
+    } else {
+        members.len() as u64
+    };
+    let missing_slots =
+        (!members.is_empty() && members.iter().all(|m| m.slot.is_some())).then(|| {
+            (0..raid.designed)
+                .filter(|p| !members.iter().any(|m| m.slot == Some(*p)))
+                .collect()
+        });
     let lost = raid.designed.saturating_sub(healthy);
     let margin = match tolerance(&pool.kind, raid.designed) {
         _ if raid.designed == 0 => Margin::Unknown,
@@ -202,7 +217,8 @@ fn pool_report(pool: &Pool, s: &Storage) -> PoolReport {
         .map(|v| format!("{} ({})", v.id, v.status))
         .collect();
 
-    let (explanation, next_step) = advise(pool, &raids, margin, configured, !disk_problems.is_empty());
+    let (explanation, next_step) =
+        advise(pool, &raids, margin, configured, !disk_problems.is_empty());
     PoolReport {
         id: pool.id.clone(),
         kind: pool.kind.clone(),
@@ -220,10 +236,16 @@ fn pool_report(pool: &Pool, s: &Storage) -> PoolReport {
 
 fn spare_text(m: Margin) -> String {
     match m {
-        Margin::Spare { disks, certain: true } => {
+        Margin::Spare {
+            disks,
+            certain: true,
+        } => {
             format!("It can lose {disks} more disk(s) and keep its data.")
         }
-        Margin::Spare { disks, certain: false } => format!(
+        Margin::Spare {
+            disks,
+            certain: false,
+        } => format!(
             "It can lose {disks} more disk(s) for certain; a further one is survivable only in the right mirror pair."
         ),
         Margin::Exceeded => "More disks are gone than this kind of array can lose.".into(),
@@ -248,7 +270,17 @@ fn members_text(raids: &[RaidReport]) -> String {
                 .members
                 .iter()
                 .filter(|m| states::classify(&m.status) != Level::Ok)
-                .map(|m| format!("{} is {}", m.bay, if m.status.is_empty() { "without status" } else { &m.status }))
+                .map(|m| {
+                    format!(
+                        "{} is {}",
+                        m.bay,
+                        if m.status.is_empty() {
+                            "without status"
+                        } else {
+                            &m.status
+                        }
+                    )
+                })
                 .collect();
             if !bad.is_empty() {
                 t += &format!(" ({})", bad.join(", "));
@@ -266,7 +298,11 @@ fn advise(
     configured: bool,
     disk_trouble: bool,
 ) -> (String, String) {
-    let kind = if pool.kind.is_empty() { "unknown RAID type" } else { &pool.kind };
+    let kind = if pool.kind.is_empty() {
+        "unknown RAID type"
+    } else {
+        &pool.kind
+    };
     let detail = if raids.is_empty() {
         "DSM sent no member details.".to_string()
     } else {
@@ -283,7 +319,11 @@ fn advise(
         );
         let next = format!(
             "Do not initialize these disks or create a new pool on them: that destroys what is on them. Back up whatever is readable first. Storage Manager may offer to assemble the array; read what it says before accepting, and ask Synology support if you are unsure. {}",
-            if margin == Margin::Exceeded { DO_NOT_TOUCH } else { "" }
+            if margin == Margin::Exceeded {
+                DO_NOT_TOUCH
+            } else {
+                ""
+            }
         );
         return (first, next.trim().to_string());
     }
@@ -333,7 +373,11 @@ fn advise(
         "Nothing to do for the pool itself. RAID keeps the NAS running when a disk fails; it is not a backup."
     };
     (
-        format!("{} ({kind}) is normal. {detail} {}", pool.id, spare_text(margin)),
+        format!(
+            "{} ({kind}) is normal. {detail} {}",
+            pool.id,
+            spare_text(margin)
+        ),
         next.to_string(),
     )
 }

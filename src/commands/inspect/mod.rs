@@ -6,6 +6,7 @@ pub mod finding;
 pub mod health;
 pub mod inventory;
 pub mod logs;
+pub mod net_probe;
 pub mod pkg;
 pub mod raid;
 pub mod services;

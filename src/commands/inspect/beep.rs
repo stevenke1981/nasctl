@@ -78,7 +78,9 @@ impl Beep {
 
     pub fn parse(v: &Value) -> Self {
         let mut reasons = Vec::new();
-        REASONS.iter().for_each(|k| reason_words(&v[*k], &mut reasons));
+        REASONS
+            .iter()
+            .for_each(|k| reason_words(&v[*k], &mut reasons));
         let beeping = match (flag(v), reasons.is_empty()) {
             (Some(true), _) | (None, false) => Some(true),
             (Some(false), true) => Some(false),
@@ -111,7 +113,11 @@ impl Beep {
             Some(true) if self.reasons.is_empty() => "beeping, DSM gives no reason".into(),
             Some(true) => format!(
                 "beeping: {}",
-                self.reasons.iter().map(|r| explain(r)).collect::<Vec<_>>().join("; ")
+                self.reasons
+                    .iter()
+                    .map(|r| explain(r))
+                    .collect::<Vec<_>>()
+                    .join("; ")
             ),
         }
     }
@@ -161,7 +167,8 @@ fn off(ctx: &Ctx) -> Result<Outcome> {
         Some(true) => {}
     }
     // A crashed volume or an unexplained beep is an alarm: silencing it hides it, not the cause.
-    let known_minor = !before.reasons.is_empty() && !before.reasons.iter().any(|r| Beep::is_failure(r));
+    let known_minor =
+        !before.reasons.is_empty() && !before.reasons.iter().any(|r| Beep::is_failure(r));
     if !known_minor {
         ctx.confirm(&format!(
             "The NAS is {}. Silencing hides the alarm, not the cause. Silence it?",
@@ -221,11 +228,21 @@ mod tests {
     fn what_is_understood_and_what_is_not() {
         let b = Beep::parse(&json!({"reason": ["fan_fail"]}));
         assert_eq!((b.beeping, b.level()), (Some(true), Level::Warning));
-        let b = Beep::parse(&json!({"is_beeping": true, "reasons": [{"reason": "volume_or_cache_crash"}]}));
+        let b = Beep::parse(
+            &json!({"is_beeping": true, "reasons": [{"reason": "volume_or_cache_crash"}]}),
+        );
         assert_eq!(b.level(), Level::Failure);
         assert_eq!(Beep::parse(&json!({"status": "off"})).level(), Level::Ok);
-        assert_eq!(Beep::parse(&json!({"is_beeping": false})).level(), Level::Ok);
-        for odd in [json!({}), json!(null), json!({"x": 1}), json!({"beeping": false, "reason": "fan_fail"})] {
+        assert_eq!(
+            Beep::parse(&json!({"is_beeping": false})).level(),
+            Level::Ok
+        );
+        for odd in [
+            json!({}),
+            json!(null),
+            json!({"x": 1}),
+            json!({"beeping": false, "reason": "fan_fail"}),
+        ] {
             assert_eq!(Beep::parse(&odd).level(), Level::Unreadable, "{odd}");
         }
     }
@@ -257,11 +274,19 @@ mod tests {
     #[test]
     fn a_beep_that_does_not_stop_is_not_reported_as_silenced() {
         let d = FakeDsm::new()
-            .on("SYNO.Core.Hardware.BeepControl", "get", json!({"beeping": true, "reason": "fan_fail"}))
+            .on(
+                "SYNO.Core.Hardware.BeepControl",
+                "get",
+                json!({"beeping": true, "reason": "fan_fail"}),
+            )
             .on("SYNO.Core.Hardware.BeepControl", "stop_beep", Value::Null);
         let e = off(&d.ctx()).unwrap_err();
         assert!(e.to_string().contains("still reports"), "{e}");
-        assert_eq!(d.writes().len(), 1, "a known minor reason needs no question");
+        assert_eq!(
+            d.writes().len(),
+            1,
+            "a known minor reason needs no question"
+        );
     }
 
     #[test]

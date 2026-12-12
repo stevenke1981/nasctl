@@ -23,9 +23,9 @@ pub struct SystemInfo {
 
 impl SystemInfo {
     pub fn load(dsm: &dyn Dsm) -> Result<Self> {
-        Ok(Self::parse(
-            &dsm.call(&Call::read("SYNO.Core.System", "info").version(1))?,
-        ))
+        Ok(Self::parse(&dsm.call(
+            &Call::read("SYNO.Core.System", "info").version(1),
+        )?))
     }
 
     pub fn parse(v: &Value) -> Self {

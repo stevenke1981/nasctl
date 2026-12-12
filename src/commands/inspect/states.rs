@@ -8,8 +8,18 @@ use super::finding::Level;
 /// Words that mean something is broken. Matched as parts of the status, so `sys_partition_crashed`
 /// and `raid_crashed` count too.
 const BROKEN: [&str; 12] = [
-    "crash", "fail", "broke", "degrad", "fault", "critical", "damage", "lost", "missing", "dead",
-    "read_only", "readonly",
+    "crash",
+    "fail",
+    "broke",
+    "degrad",
+    "fault",
+    "critical",
+    "damage",
+    "lost",
+    "missing",
+    "dead",
+    "read_only",
+    "readonly",
 ];
 
 pub fn broken(status: &str) -> bool {
@@ -54,7 +64,13 @@ mod tests {
     fn only_normal_is_good() {
         assert_eq!(classify("normal"), Level::Ok);
         assert_eq!(classify(""), Level::Unreadable);
-        for bad in ["crashed", "degrade", "sys_partition_crashed", "FAILED", "read_only"] {
+        for bad in [
+            "crashed",
+            "degrade",
+            "sys_partition_crashed",
+            "FAILED",
+            "read_only",
+        ] {
             assert_eq!(classify(bad), Level::Failure, "{bad}");
         }
         for odd in ["repairing", "raid_syncing", "abnormal", "something new"] {

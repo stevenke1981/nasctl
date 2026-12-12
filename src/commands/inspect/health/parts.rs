@@ -28,8 +28,17 @@ pub fn storage(s: &Storage) -> Vec<Finding> {
         ));
     }
     for p in raid::analyze(s) {
-        let more = if p.level == Level::Ok { "" } else { " Run `nasctl storage` for what to do next." };
-        out.push(Finding::new(p.level, "pool", p.id.clone(), format!("{}{more}", p.explanation)));
+        let more = if p.level == Level::Ok {
+            ""
+        } else {
+            " Run `nasctl storage` for what to do next."
+        };
+        out.push(Finding::new(
+            p.level,
+            "pool",
+            p.id.clone(),
+            format!("{}{more}", p.explanation),
+        ));
     }
     for v in &s.volumes {
         let mut level = states::classify(&v.status);
@@ -57,7 +66,11 @@ pub fn storage(s: &Storage) -> Vec<Finding> {
         if !a.problems.is_empty() {
             detail = format!("{}: {detail}", a.problems.join("; "));
         }
-        let subject = if d.model.is_empty() { d.name.clone() } else { format!("{} ({})", d.name, d.model) };
+        let subject = if d.model.is_empty() {
+            d.name.clone()
+        } else {
+            format!("{} ({})", d.name, d.model)
+        };
         out.push(Finding::new(a.level, "disk", subject, detail));
     }
     out
@@ -74,24 +87,46 @@ pub fn ups(answer: Result<Value>) -> Finding {
         Err(e) => return unreadable("ups", "UPS", &e),
     };
     let Some(enabled) = v["enable"].as_bool() else {
-        return Finding::new(Level::Unreadable, "ups", "UPS", "DSM's answer does not say whether a UPS is set up");
+        return Finding::new(
+            Level::Unreadable,
+            "ups",
+            "UPS",
+            "DSM's answer does not say whether a UPS is set up",
+        );
     };
     if !enabled {
-        return Finding::new(Level::Note, "ups", "UPS", "none configured; a power cut stops the NAS without a clean shutdown");
+        return Finding::new(
+            Level::Note,
+            "ups",
+            "UPS",
+            "none configured; a power cut stops the NAS without a clean shutdown",
+        );
     }
     let status = crate::model::text(&v, "status").to_lowercase();
     let charge = crate::model::number(&v, "battery_charge");
     let charge_text = charge.map_or(String::new(), |c| format!(", battery {c}%"));
     let (level, what) = if status.is_empty() {
-        (Level::Unreadable, "enabled but DSM reports no state".to_string())
+        (
+            Level::Unreadable,
+            "enabled but DSM reports no state".to_string(),
+        )
     } else if status.contains("low") || status == "lb" {
-        (Level::Failure, format!("{status}: the battery is nearly empty"))
+        (
+            Level::Failure,
+            format!("{status}: the battery is nearly empty"),
+        )
     } else if status.contains("battery") || status == "ob" {
-        (Level::Warning, format!("{status}: running on battery, mains power is out"))
+        (
+            Level::Warning,
+            format!("{status}: running on battery, mains power is out"),
+        )
     } else if matches!(status.as_str(), "online" | "ol" | "normal") {
         (Level::Ok, status.clone())
     } else {
-        (Level::Warning, format!("state \"{status}\" is not recognized"))
+        (
+            Level::Warning,
+            format!("state \"{status}\" is not recognized"),
+        )
     };
     let level = match charge {
         Some(c) if c < 50 && level == Level::Ok => Level::Warning,
@@ -103,9 +138,12 @@ pub fn ups(answer: Result<Value>) -> Finding {
 pub fn beep(answer: Result<Beep>) -> Finding {
     match answer {
         Ok(b) => Finding::new(b.level(), "beep", "buzzer", b.describe()),
-        Err(e) if e.is_unsupported() => {
-            Finding::new(Level::Note, "beep", "buzzer", "this model has no buzzer control")
-        }
+        Err(e) if e.is_unsupported() => Finding::new(
+            Level::Note,
+            "beep",
+            "buzzer",
+            "this model has no buzzer control",
+        ),
         Err(e) => unreadable("beep", "buzzer", &e),
     }
 }
@@ -121,45 +159,96 @@ pub fn resources(answer: Result<Utilization>) -> Vec<Finding> {
     };
     let mut out = Vec::new();
     match &u.cpu {
-        None => out.push(Finding::new(Level::Unreadable, "cpu", "CPU", "DSM sent no CPU figures")),
+        None => out.push(Finding::new(
+            Level::Unreadable,
+            "cpu",
+            "CPU",
+            "DSM sent no CPU figures",
+        )),
         Some(c) => {
             let load = |v: Option<f64>| v.map_or("?".to_string(), |v| format!("{v:.2}"));
-            let loads = format!("load average {} / {} / {}", load(c.load_1), load(c.load_5), load(c.load_15));
+            let loads = format!(
+                "load average {} / {} / {}",
+                load(c.load_1),
+                load(c.load_5),
+                load(c.load_15)
+            );
             match c.busy() {
                 Some(b) => {
-                    let l = if b >= CPU_WARNING { Level::Warning } else { Level::Ok };
+                    let l = if b >= CPU_WARNING {
+                        Level::Warning
+                    } else {
+                        Level::Ok
+                    };
                     out.push(Finding::new(l, "cpu", "CPU", format!("{b}% busy, {loads}")));
                 }
-                None => out.push(Finding::new(Level::Unreadable, "cpu", "CPU", format!("busy share not reported, {loads}"))),
+                None => out.push(Finding::new(
+                    Level::Unreadable,
+                    "cpu",
+                    "CPU",
+                    format!("busy share not reported, {loads}"),
+                )),
             }
         }
     }
     match &u.memory {
-        None => out.push(Finding::new(Level::Unreadable, "memory", "memory", "DSM sent no memory figures")),
+        None => out.push(Finding::new(
+            Level::Unreadable,
+            "memory",
+            "memory",
+            "DSM sent no memory figures",
+        )),
         Some(m) => {
             let kb = |v: u64| format!("{:.0} MB", v as f64 / 1024.0);
             match (m.used_at_least_percent(), m.available_at_most(), m.total) {
                 (Some(pct), Some(avail), Some(total)) => {
                     // Cache counts as available here although part of it cannot be given back,
                     // so the figures are a bound: use is at least this high.
-                    let level = if pct >= MEMORY_WARNING { Level::Warning } else { Level::Note };
+                    let level = if pct >= MEMORY_WARNING {
+                        Level::Warning
+                    } else {
+                        Level::Note
+                    };
                     out.push(Finding::new(
                         level,
                         "memory",
                         "memory",
-                        format!("at least {pct}% in use; at most {} of {} available", kb(avail), kb(total)),
+                        format!(
+                            "at least {pct}% in use; at most {} of {} available",
+                            kb(avail),
+                            kb(total)
+                        ),
                     ));
                 }
-                _ => out.push(Finding::new(Level::Unreadable, "memory", "memory", "figures incomplete")),
+                _ => out.push(Finding::new(
+                    Level::Unreadable,
+                    "memory",
+                    "memory",
+                    "figures incomplete",
+                )),
             }
             match (m.swap_total, m.swap_used()) {
                 (Some(0), _) => out.push(Finding::new(Level::Note, "memory", "swap", "no swap")),
                 (Some(total), Some(used)) => {
                     let pct = used * 100 / total;
-                    let level = if pct >= SWAP_WARNING { Level::Warning } else { Level::Ok };
-                    out.push(Finding::new(level, "memory", "swap", format!("{pct}% used ({} of {})", kb(used), kb(total))));
+                    let level = if pct >= SWAP_WARNING {
+                        Level::Warning
+                    } else {
+                        Level::Ok
+                    };
+                    out.push(Finding::new(
+                        level,
+                        "memory",
+                        "swap",
+                        format!("{pct}% used ({} of {})", kb(used), kb(total)),
+                    ));
                 }
-                _ => out.push(Finding::new(Level::Unreadable, "memory", "swap", "figures not reported")),
+                _ => out.push(Finding::new(
+                    Level::Unreadable,
+                    "memory",
+                    "swap",
+                    "figures not reported",
+                )),
             }
         }
     }

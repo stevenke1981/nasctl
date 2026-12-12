@@ -5,7 +5,7 @@ use crate::context::Ctx;
 use crate::error::{Error, Result};
 use crate::model::logs::{self, Entry};
 use crate::model::system::SystemInfo;
-use crate::outcome::{Outcome, safe, table};
+use crate::outcome::{Outcome, table};
 use jiff::Span;
 use jiff::civil::{Date, DateTime};
 use serde_json::json;
@@ -41,16 +41,20 @@ fn resolve_since(ctx: &Ctx, since: &str) -> Result<String> {
         return Ok(at.strftime(FORMAT).to_string());
     }
     let (digits, unit) = s.split_at(s.len().saturating_sub(1));
-    let n: i64 = digits
-        .parse()
-        .ok()
-        .filter(|n| *n > 0)
-        .ok_or_else(|| Error::Usage(format!("--since {since:?} is not 24h, 7d, YYYY-MM-DD or YYYY-MM-DD HH:MM:SS")))?;
+    let n: i64 = digits.parse().ok().filter(|n| *n > 0).ok_or_else(|| {
+        Error::Usage(format!(
+            "--since {since:?} is not 24h, 7d, YYYY-MM-DD or YYYY-MM-DD HH:MM:SS"
+        ))
+    })?;
     let span = match unit {
         "m" => Span::new().minutes(n),
         "h" => Span::new().hours(n),
         "d" => Span::new().days(n),
-        _ => return Err(Error::Usage(format!("--since {since:?}: the unit must be m, h or d"))),
+        _ => {
+            return Err(Error::Usage(format!(
+                "--since {since:?}: the unit must be m, h or d"
+            )));
+        }
     };
     // Relative periods count from the NAS clock, which is the one the log uses.
     let info = SystemInfo::load(ctx.dsm.as_ref())?;
@@ -96,7 +100,9 @@ fn analyze(ctx: &Ctx, entries: &[Entry], since: &str, args: &Args) -> Result<Out
             ok += 1;
             if !ctx.config.nas.expects(s.from)? {
                 // Entries are newest first, so the first one seen is the latest.
-                let slot = outside.entry((s.user.clone(), s.from)).or_insert((0, e.time.clone()));
+                let slot = outside
+                    .entry((s.user.clone(), s.from))
+                    .or_insert((0, e.time.clone()));
                 slot.0 += 1;
             }
         } else {
@@ -139,10 +145,18 @@ fn analyze(ctx: &Ctx, entries: &[Entry], since: &str, args: &Args) -> Result<Out
     text.push('\n');
     if outside.is_empty() {
         text += "Successful sign-ins from outside the expected networks: none found";
-        text += if reached_limit { " in the entries read.\n" } else { ".\n" };
+        text += if reached_limit {
+            " in the entries read.\n"
+        } else {
+            ".\n"
+        };
     } else {
         text += "Successful sign-ins from outside the expected networks:\n";
-        let mut rows = vec![["ACCOUNT", "ADDRESS", "TIMES", "LATEST"].map(String::from).to_vec()];
+        let mut rows = vec![
+            ["ACCOUNT", "ADDRESS", "TIMES", "LATEST"]
+                .map(String::from)
+                .to_vec(),
+        ];
         rows.extend(outside.iter().map(|((u, ip), (n, last))| {
             vec![u.clone(), ip.to_string(), n.to_string(), last.clone()]
         }));
@@ -169,10 +183,20 @@ fn analyze(ctx: &Ctx, entries: &[Entry], since: &str, args: &Args) -> Result<Out
         ["ADDRESS", "FAILED", "ACCOUNTS TRIED"],
         addresses
             .iter()
-            .map(|(k, t)| vec![k.to_string(), t.count.to_string(), t.others.len().to_string()])
+            .map(|(k, t)| {
+                vec![
+                    k.to_string(),
+                    t.count.to_string(),
+                    t.others.len().to_string(),
+                ]
+            })
             .collect(),
     );
-    let text = if level.needs_attention() { format!("{}\n\n{text}", verdict(level)) } else { text };
+    let text = if level.needs_attention() {
+        format!("{}\n\n{text}", verdict(level))
+    } else {
+        text
+    };
     Ok(Outcome::new(
         json!({
             "since": since, "entries": entries.len(), "limit_reached": reached_limit,
@@ -199,7 +223,9 @@ mod tests {
         let descr = if ok {
             format!("User [{user}] from [{ip}] signed in to [DSM] successfully via [password].")
         } else {
-            format!("User [{user}] from [{ip}] failed to sign in to [DSM] via [password] due to authorization failure.")
+            format!(
+                "User [{user}] from [{ip}] failed to sign in to [DSM] via [password] due to authorization failure."
+            )
         };
         json!({"time": time, "descr": descr})
     }
@@ -207,12 +233,24 @@ mod tests {
     fn dsm(items: Vec<Value>) -> FakeDsm {
         let total = items.len();
         FakeDsm::new()
-            .on("SYNO.Core.System", "info", json!({"time": "2026-12-13 12:00:00"}))
-            .on("SYNO.Core.SyslogClient.Log", "list", json!({"items": items, "total": total}))
+            .on(
+                "SYNO.Core.System",
+                "info",
+                json!({"time": "2026-12-13 12:00:00"}),
+            )
+            .on(
+                "SYNO.Core.SyslogClient.Log",
+                "list",
+                json!({"items": items, "total": total}),
+            )
     }
 
     fn args(since: &str) -> Args {
-        Args { since: since.into(), limit: 5000, top: 10 }
+        Args {
+            since: since.into(),
+            limit: 5000,
+            top: 10,
+        }
     }
 
     #[test]
@@ -230,16 +268,37 @@ mod tests {
         assert_eq!(o.data["since"], "2026-12-12 12:00:00");
         assert_eq!(o.data["failed"], 2);
         assert_eq!(o.data["outside_successes"][0]["times"], 2);
-        assert_eq!(o.data["outside_successes"][0]["latest"], "2026-12-13 11:00:00");
-        assert_eq!(o.data["failed_by_address"][0]["accounts"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            o.data["outside_successes"][0]["latest"],
+            "2026-12-13 11:00:00"
+        );
+        assert_eq!(
+            o.data["failed_by_address"][0]["accounts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         assert!(o.text.contains("203.0.113.9"));
         assert!(d.writes().is_empty());
     }
 
     #[test]
     fn a_quiet_log_says_how_far_it_looked() {
-        let d = dsm(vec![line("2026/12/13 07:00:00", "ops", "192.168.1.5", true)]);
-        let o = run(&d.ctx(), &Args { limit: 1, ..args("2026-12-01") }).unwrap();
+        let d = dsm(vec![line(
+            "2026/12/13 07:00:00",
+            "ops",
+            "192.168.1.5",
+            true,
+        )]);
+        let o = run(
+            &d.ctx(),
+            &Args {
+                limit: 1,
+                ..args("2026-12-01")
+            },
+        )
+        .unwrap();
         assert_eq!(o.exit, 0);
         assert!(o.text.contains("NOT examined"), "{}", o.text);
         assert!(o.text.contains("none found in the entries read"));
@@ -250,7 +309,9 @@ mod tests {
     fn an_empty_or_unreadable_log_is_not_reported_as_quiet() {
         let o = run(&dsm(vec![]).ctx(), &args("7d")).unwrap();
         assert!(o.text.contains("not evidence"), "{}", o.text);
-        let d = dsm(vec![json!({"time": "2026/12/13 07:00:00", "descr": "Benutzer [x] hat sich angemeldet"})]);
+        let d = dsm(vec![
+            json!({"time": "2026/12/13 07:00:00", "descr": "Benutzer [x] hat sich angemeldet"}),
+        ]);
         let o = run(&d.ctx(), &args("7d")).unwrap();
         assert_eq!(o.exit, 1);
         assert_eq!(o.data["level"], "unreadable");
@@ -267,7 +328,12 @@ mod tests {
 
     #[test]
     fn account_names_in_text_cannot_move_the_cursor() {
-        let d = dsm(vec![line("2026/12/13 09:00:00", "ev\u{1b}[2Jil", "198.51.100.4", false)]);
+        let d = dsm(vec![line(
+            "2026/12/13 09:00:00",
+            "ev\u{1b}[2Jil",
+            "198.51.100.4",
+            false,
+        )]);
         let o = run(&d.ctx(), &args("24h")).unwrap();
         assert!(!o.text.contains('\u{1b}'));
     }
