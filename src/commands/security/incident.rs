@@ -50,7 +50,7 @@ pub fn run(ctx: &Ctx, args: &Args) -> Result<Outcome> {
                 fresh_schedules: vec![],
             };
             let items = audit::run(ctx, &options, &connect)?;
-            let exit = audit::has_fail(&items).into();
+            let exit = audit::needs_attention(&items).into();
             let text = audit::render(&items);
             Ok(Outcome::new(serde_json::json!({ "items": items }), text).with_exit(exit))
         }

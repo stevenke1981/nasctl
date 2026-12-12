@@ -18,6 +18,7 @@ pub const APPLY: &str = "SYNO.Core.Security.Firewall.Profile.Apply";
 const ADAPTER: &str = "SYNO.Core.Security.Firewall.Adapter";
 const GLOBAL: &str = "global";
 const NOT_UNDERSTOOD: &str = "has sources that are not understood";
+const ODD_POLICY: &str = "has a policy that is not understood, so it may let anybody in";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Firewall {
@@ -183,8 +184,11 @@ pub fn openings(profile: &Map<String, Value>, adapters: &[String]) -> Vec<String
         if open_rules(GLOBAL, global, &mut out) {
             return out;
         }
-        if text(global, "policy") == "allow" {
-            out.push("global: unmatched connections are allowed".into());
+        match text(global, "policy").as_str() {
+            "allow" => out.push("global: unmatched connections are allowed".into()),
+            "" | "none" => {}
+            // `open_rules` has returned for a drop.
+            _ => out.push(format!("global: the profile {ODD_POLICY}")),
         }
     }
     let mut seen = Vec::new();
@@ -206,11 +210,19 @@ pub fn openings(profile: &Map<String, Value>, adapters: &[String]) -> Vec<String
 /// Adds the rules that let anybody in; returns whether everything unmatched is dropped.
 fn open_rules(scope: &str, v: &Value, out: &mut Vec<String>) -> bool {
     let (rules, closed) = effective(v);
-    for r in rules.iter().filter(|r| allows(r)) {
+    for r in rules.iter().filter(|r| on(r)) {
+        let policy = text(r, "policy");
+        if is_drop(&policy) {
+            continue;
+        }
         let name = match text(r, "name") {
             n if n.is_empty() => format!("for ports {}", ports(r)),
             n => format!("{n:?} for ports {}", ports(r)),
         };
+        if policy != "allow" {
+            out.push(format!("{scope}: the rule {name} {ODD_POLICY}"));
+            continue;
+        }
         match source(r) {
             Source::Any => out.push(format!("{scope}: the rule {name} lets every address in")),
             Source::Unknown => out.push(format!("{scope}: the rule {name} {NOT_UNDERSTOOD}")),

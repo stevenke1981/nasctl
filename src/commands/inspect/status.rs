@@ -37,7 +37,7 @@ fn advisory_findings(verdicts: &[Verdict]) -> Vec<Finding> {
     let mut findings: Vec<Finding> = verdicts.iter().map(advisory_finding).collect();
     // An advisory that does not name this branch is a note, unless none of them does: then
     // nothing is known about this version.
-    if verdicts.iter().any(|v| v.state != State::Unknown) {
+    if advisories::knows_version(verdicts) {
         for f in findings.iter_mut().filter(|f| f.level == Level::Unreadable) {
             f.level = Level::Note;
         }

@@ -120,18 +120,17 @@ pub fn upnp(dsm: &dyn Dsm) -> Result<bool> {
     read_flag(dsm, Call::read(UPNP, "get").version(1), "enabled")
 }
 
-/// `None`: DSM manages no router.
-pub fn router_rules(dsm: &dyn Dsm) -> Result<Option<Vec<Value>>> {
-    let v = match dsm.call(&Call::read(ROUTER, "load").version(1)) {
-        Ok(v) => v,
-        Err(Error::Dsm { code, .. }) if !(100..=120).contains(&code) => return Ok(None),
-        Err(e) => return Err(e),
-    };
+/// DSM also answers with an error when no router is set up, but Synology documents no code for
+/// it. Until one is known, every error means "not checked".
+pub const MAYBE_NO_ROUTER: &str = "DSM also fails here when no router is set up in Control Panel > \
+                                   External Access > Router Configuration; look there";
+
+pub fn router_rules(dsm: &dyn Dsm) -> Result<Vec<Value>> {
+    let v = dsm.call(&Call::read(ROUTER, "load").version(1))?;
     let rules = v.as_array().or_else(|| v["rules"].as_array());
-    match rules {
-        Some(r) => Ok(Some(r.clone())),
-        None => Err(Error::failed("cannot read DSM's list of router rules")),
-    }
+    rules
+        .cloned()
+        .ok_or_else(|| Error::failed("cannot read DSM's list of router rules"))
 }
 
 /// The key that switches a router rule on; its name is not documented.
@@ -292,11 +291,12 @@ mod tests {
     }
 
     #[test]
-    fn no_router_is_different_from_not_allowed_to_look() {
-        let rules = |code| router_rules(&FakeDsm::new().fails(ROUTER, "load", code));
-        assert_eq!(rules(6000).unwrap(), None);
-        assert!(rules(105).is_err());
-        assert!(rules(102).is_err());
+    fn no_error_means_that_there_are_no_router_rules() {
+        for code in [102, 105, 117, 400, 6000] {
+            assert!(router_rules(&FakeDsm::new().fails(ROUTER, "load", code)).is_err());
+        }
+        let none = FakeDsm::new().on(ROUTER, "load", json!({"rules": []}));
+        assert!(router_rules(&none).unwrap().is_empty());
     }
 
     #[test]

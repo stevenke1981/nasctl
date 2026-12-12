@@ -84,6 +84,25 @@ The code comes from `auth.otp_command`, else you are asked. To need a code only 
 `nasctl login --trust-device`. The computer then appears in DSM's list of trusted devices as
 `session.device_name`.
 
+## Staging folder
+
+Some commands need root: `incident contain`, `incident --deep`, the step of `incident fix` that
+disables the account `admin`, and `root-exec`. DSM offers no call for that. nasctl uploads a script
+to the folder `deploy.stage_dir`, runs it once through Task Scheduler, fetches the result and
+removes everything again.
+
+The setting is **empty by default**, and these commands then do nothing but say so. Set it before
+you need it; an attack is a bad moment for that:
+
+```bash
+nasctl setup --stage-dir /docker/.nasctl
+```
+
+It is a File Station path: a shared folder, then folders below it. nasctl creates the last folder if
+it is missing. Use a folder that only administrators can write to. The script and its result are
+readable there for a short time, so nasctl never puts a secret into them. `nasctl doctor` warns while
+the setting is empty.
+
 ## Sessions
 
 Normally each run signs in and out again. `nasctl login` keeps the session for later runs; when it

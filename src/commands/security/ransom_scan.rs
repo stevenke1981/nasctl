@@ -1,4 +1,5 @@
-//! Searches the shared folders for encrypted files and ransom notes with File Station.
+//! Searches the shared folders for encrypted files and ransom notes of one campaign with File
+//! Station. It sees what the account may read, and knows nothing about other malware.
 use crate::context::Ctx;
 use crate::dsm::{Call, Dsm};
 use crate::error::{Error, Result};
@@ -18,6 +19,7 @@ pub struct Args {
 const SEARCH: &str = "SYNO.FileStation.Search";
 /// One search each: DSM finds nothing for a comma-separated list.
 pub const PATTERNS: [&str; 3] = ["read-me3.txt", "*.L0CK3D", "*.LOCK3D"];
+const CAMPAIGN: &str = "C3RB3R";
 const PAGE: u64 = 1000;
 const MAX_PAGES: u64 = 200;
 const SHOWN: usize = 50;
@@ -31,7 +33,8 @@ const POLL: Duration = if cfg!(test) {
 pub struct Scan {
     /// Shared folders that were searched.
     pub searched: Vec<String>,
-    /// Shared folders this account cannot see. They may contain anything.
+    /// Shared folders, and folders right below them, that DSM says this account cannot read.
+    /// They may contain anything. File Station's search skips folders deeper down without a word.
     pub not_searched: Vec<String>,
     /// How many traces were found.
     pub count: u64,
@@ -62,7 +65,11 @@ impl Scan {
                     .join(", ")
             )
         } else {
-            format!("no traces in {}", self.searched.join(", "))
+            format!(
+                "no traces of {CAMPAIGN} ({}) in what this account can read of {}",
+                PATTERNS.join(", "),
+                self.searched.join(", ")
+            )
         };
         if !self.not_searched.is_empty() {
             out += &format!(
@@ -87,8 +94,7 @@ pub fn run(ctx: &Ctx, args: &Args) -> Result<Outcome> {
         text += "Files may still be being encrypted. Do not switch the NAS off or restart it; \
                  run `nasctl incident contain` and read docs/incident.md.\n";
     }
-    let attention = scan.count > 0 || !scan.problems.is_empty();
-    Ok(Outcome::new(&scan, text).with_exit(attention.into()))
+    Ok(Outcome::new(&scan, text).with_exit((!scan.clean()).into()))
 }
 
 /// `Err` only when not even one shared folder can be listed.
@@ -127,12 +133,56 @@ pub fn scan(dsm: &dyn Dsm, timeout: Duration) -> Result<Scan> {
         Ok(_) => scan.problems.push(UNKNOWN_SHARES.into()),
         Err(e) => scan.problems.push(format!("{UNKNOWN_SHARES}: {e}")),
     }
+    for folder in &folders {
+        match closed_folders(dsm, folder) {
+            Ok(closed) => scan.not_searched.extend(closed),
+            Err(e) => scan.problems.push(format!(
+                "cannot tell which folders in {} are closed to this account: {e}",
+                folder.trim_start_matches('/')
+            )),
+        }
+    }
     for pattern in PATTERNS {
         if let Err(e) = search(dsm, &folders, pattern, timeout, &mut scan) {
             scan.problems.push(format!("search for {pattern}: {e}"));
         }
     }
     Ok(scan)
+}
+
+/// The folders right below `share` that DSM reports as not readable.
+fn closed_folders(dsm: &dyn Dsm, share: &str) -> Result<Vec<String>> {
+    let mut closed = Vec::new();
+    let mut offset = 0;
+    for _ in 0..MAX_PAGES {
+        let v = dsm.call(
+            &Call::read("SYNO.FileStation.List", "list")
+                .version(2)
+                .arg("folder_path", share)
+                .arg("filetype", "dir")
+                .arg("additional", vec!["perm"])
+                .arg("offset", offset)
+                .arg("limit", PAGE),
+        )?;
+        let files = v["files"]
+            .as_array()
+            .ok_or_else(|| Error::failed("DSM returned no list of folders"))?;
+        for f in files {
+            let acl = &f["additional"]["perm"]["acl"];
+            // Reading a folder takes both; a missing field says nothing.
+            if ["read", "exec"]
+                .iter()
+                .any(|k| flag(&acl[*k]) == Some(false))
+            {
+                closed.push(text(f, "path").trim_start_matches('/').to_string());
+            }
+        }
+        offset += files.len() as u64;
+        if files.is_empty() || offset >= number(&v, "total").unwrap_or(0) {
+            return Ok(closed);
+        }
+    }
+    Err(Error::failed("more folders than can be read"))
 }
 
 const UNKNOWN_SHARES: &str = "cannot tell whether there are more shared folders";
@@ -244,6 +294,11 @@ pub mod tests {
             "list",
             json!({"shares": [{"name": "docs"}, {"name": "homes"}]}),
         )
+        .on(
+            "SYNO.FileStation.List",
+            "list",
+            json!({"files": [], "total": 0}),
+        )
         .handle(move |c| {
             (c.api == SEARCH).then(|| {
                 if c.method == "start" {
@@ -331,6 +386,47 @@ pub mod tests {
         }
         let blind = FakeDsm::new().on("SYNO.FileStation.List", "list_share", json!({"shares": []}));
         assert!(scan(&blind, Duration::ZERO).is_err());
+    }
+
+    #[test]
+    fn folders_this_account_cannot_read_count_as_not_searched() {
+        let folder = |path: &str, read: bool, exec: bool| {
+            json!({"path": path, "isdir": true,
+                   "additional": {"perm": {"acl": {"read": read, "exec": exec}}}})
+        };
+        let files = json!([
+            folder("/docs/a", true, true),
+            folder("/docs/private", false, true),
+            folder("/docs/shut", true, false),
+            {"path": "/docs/unknown"},
+        ]);
+        let dsm = searchable(FakeDsm::new(), &[]).handle(move |c| {
+            (c.method == "list" && c.params.get("folder_path") == Some(&json!("/docs")))
+                .then(|| Ok(json!({"files": files, "total": 4})))
+        });
+        let s = scan_of(&dsm);
+        assert_eq!(s.not_searched, ["docs/private", "docs/shut"]);
+        assert!(!s.clean());
+        let o = run(&dsm.ctx(), &Args { timeout_minutes: 1 }).unwrap();
+        assert_eq!(o.exit, 1, "what was not searched is no good news");
+        assert!(o.text.contains("docs/private"));
+        let blind = searchable(FakeDsm::new(), &[]).fails("SYNO.FileStation.List", "list", 408);
+        assert!(!scan_of(&blind).clean());
+    }
+
+    #[test]
+    fn a_clean_result_says_what_it_is_about() {
+        let o = run(
+            &searchable(FakeDsm::new(), &[]).ctx(),
+            &Args { timeout_minutes: 1 },
+        )
+        .unwrap();
+        assert_eq!(o.exit, 0);
+        assert!(
+            o.text.contains("no traces of C3RB3R") && o.text.contains("can read of docs, homes"),
+            "{}",
+            o.text
+        );
     }
 
     #[test]

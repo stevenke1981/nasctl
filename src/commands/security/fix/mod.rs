@@ -1,10 +1,11 @@
 //! `incident fix`: audit, plan, one confirmation, apply, audit again.
 mod apply;
 mod plan;
+mod session;
 mod snapshots;
 
 use super::address::Connect;
-use super::audit::{self, Options, has_fail};
+use super::audit::{self, Options, needs_attention};
 use crate::context::Ctx;
 use crate::error::{Error, Result};
 use crate::outcome::{Outcome, safe};
@@ -22,8 +23,8 @@ pub struct Args {
     /// Show what would change and change nothing
     #[arg(long)]
     pub dry_run: bool,
-    /// Let a retention delete old snapshots although encrypted files were found or the search
-    /// for them was incomplete
+    /// Let a retention delete old snapshots although encrypted files were found, the search for
+    /// them was incomplete, or snapshots exist that it would delete right away
     #[arg(long)]
     pub accept_snapshot_rotation: bool,
     /// Turn the firewall on although the address of this computer is not known for certain. You
@@ -64,7 +65,7 @@ pub fn run(ctx: &Ctx, args: &Args, connect: Connect) -> Result<Outcome> {
     });
     if args.dry_run || plan.steps.is_empty() {
         let text = format!("{}{notice}{shown}", audit::render(&before) + "\n");
-        let attention = has_fail(&before) || traces.is_some() || !plan.refused.is_empty();
+        let attention = needs_attention(&before) || traces.is_some() || !plan.refused.is_empty();
         return Ok(Outcome::new(data, text).with_exit(attention.into()));
     }
     eprintln!("{notice}{shown}");
@@ -94,7 +95,7 @@ pub fn run(ctx: &Ctx, args: &Args, connect: Connect) -> Result<Outcome> {
         Ok(after) => {
             data["after"] = json!(after);
             text += &audit::render(&after);
-            has_fail(&after)
+            needs_attention(&after)
         }
         Err(e) => {
             data["after"] = json!({ "error": e.to_string() });

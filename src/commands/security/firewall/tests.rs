@@ -108,6 +108,31 @@ fn existing_specific_rules_stay_and_keep_winning() {
 }
 
 #[test]
+fn a_rule_with_an_unknown_policy_is_reported_and_never_called_closed() {
+    for odd in ["accept", "", "reject"] {
+        let mut off = rule(odd, "all", "", "all");
+        let profile = |r: &Value| firewall(json!({"eth0": {"policy": "drop", "rules": [r]}}));
+        let fw = profile(&off);
+        let open = openings(&fw.profile, &["eth0".into()]);
+        assert_eq!(open.len(), 1, "{odd:?}: {open:?}");
+        assert!(open[0].contains("policy that is not understood"));
+        assert!(
+            harden(&fw, &[ME], &[])
+                .unwrap_err()
+                .contains("not understood")
+        );
+        off["enable"] = json!(false);
+        assert!(openings(&profile(&off).profile, &["eth0".into()]).is_empty());
+    }
+    let global = json!({"global": {"policy": "accept", "rules": []},
+                        "eth0": {"policy": "drop", "rules": []}});
+    assert_eq!(
+        openings(&firewall(global).profile, &["eth0".into()]).len(),
+        1
+    );
+}
+
+#[test]
 fn refuses_what_it_cannot_judge() {
     let mut fw = firewall(json!({"eth0": {"policy": "allow", "rules": []}}));
     assert!(harden(&fw, &[], &[]).is_err());

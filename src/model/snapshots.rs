@@ -18,16 +18,23 @@ pub struct ShareSnapshots {
     pub newest_scheduled_hours: Option<f64>,
     /// The immutable-snapshot lock is on.
     pub locked: bool,
-    /// The model supports that lock. Without support a lock silently stops scheduled snapshots.
+    /// DSM lists support for that lock. Without support a lock silently stops scheduled snapshots,
+    /// but a missing entry in DSM's list alone is no proof that it does.
     pub lock_supported: bool,
     /// Why this share could not be read. The other fields mean nothing then.
     pub unreadable: Option<String>,
 }
 
 /// The state of `shares`, or of every shared folder when it is empty. `Err` only when nothing can
-/// be read at all, e.g. because Snapshot Replication is not installed (`Error::is_unsupported`).
+/// be read at all. `Error::is_unsupported` then means that this NAS has no such snapshots.
 pub fn load(dsm: &dyn Dsm, shares: &[String]) -> Result<Vec<ShareSnapshots>> {
     load_at(dsm, shares, Timestamp::now())
+}
+
+/// DSM does not have this API at all, e.g. because the package is not installed. Another missing
+/// method or version (103, 104) only means that this program asks in the wrong way.
+pub fn not_installed(e: &Error) -> bool {
+    matches!(e, Error::Dsm { code: 102, .. })
 }
 
 /// Names of all shared folders, also those this account cannot open.
@@ -42,7 +49,13 @@ pub fn all_shares(dsm: &dyn Dsm) -> Result<Vec<String>> {
 
 fn load_at(dsm: &dyn Dsm, shares: &[String], now: Timestamp) -> Result<Vec<ShareSnapshots>> {
     let names = if shares.is_empty() {
-        all_shares(dsm)?
+        all_shares(dsm).map_err(|e| {
+            if e.is_unsupported() && !not_installed(&e) {
+                Error::failed(e.to_string())
+            } else {
+                e
+            }
+        })?
     } else {
         shares.to_vec()
     };
@@ -51,7 +64,7 @@ fn load_at(dsm: &dyn Dsm, shares: &[String], now: Timestamp) -> Result<Vec<Share
     let lock = match dsm.call(&Call::read(RETENTION, "info").version(1)) {
         Ok(v) if v["adv_features"].is_null() => Ok(Lock::Unknown),
         Ok(v) => Ok(Lock::Supported(mentions_worm(&v["adv_features"]))),
-        Err(e) if e.is_unsupported() => Ok(Lock::NoPackage),
+        Err(e) if not_installed(&e) => Ok(Lock::NoPackage),
         Err(e) => Err(e.to_string()),
     };
     let mut out = Vec::new();
@@ -73,7 +86,7 @@ fn load_at(dsm: &dyn Dsm, shares: &[String], now: Timestamp) -> Result<Vec<Share
                     unreadable: Some(e.to_string()),
                     ..Default::default()
                 };
-                if e.is_unsupported() {
+                if not_installed(&e) {
                     unsupported = Some(e);
                 } else {
                     readable = true;
@@ -107,14 +120,45 @@ fn mentions_worm(v: &Value) -> bool {
     }
 }
 
+fn taken(dsm: &dyn Dsm, share: &str) -> Result<Value> {
+    dsm.call(
+        &Call::read(SNAPSHOT, "list")
+            .arg("name", share)
+            .version(2)
+            .arg("additional", vec!["schedule_snapshot"]),
+    )
+}
+
+/// The age in hours of every snapshot, also of those somebody took by hand. `Err` when DSM's
+/// list is not complete or a time in it cannot be read.
+pub fn ages(dsm: &dyn Dsm, share: &str) -> Result<Vec<f64>> {
+    ages_at(&taken(dsm, share)?, Timestamp::now())
+}
+
+fn ages_at(v: &Value, now: Timestamp) -> Result<Vec<f64>> {
+    let all = v["snapshots"]
+        .as_array()
+        .ok_or_else(|| Error::failed("DSM returned no list of snapshots"))?;
+    if number(v, "total").is_some_and(|n| n > all.len() as u64) {
+        return Err(Error::failed("DSM did not list every snapshot"));
+    }
+    all.iter()
+        .map(|s| {
+            snapshot_time(&text(s, "time"))
+                .map(|t| hours_between(t, now))
+                .ok_or_else(|| Error::failed("cannot read the times of the snapshots"))
+        })
+        .collect()
+}
+
+fn hours_between(t: Timestamp, now: Timestamp) -> f64 {
+    (now.as_second() - t.as_second()) as f64 / 3600.0
+}
+
 fn one(dsm: &dyn Dsm, share: &str, lock: Lock, now: Timestamp) -> Result<ShareSnapshots> {
     let call = |method| Call::read(SNAPSHOT, method).arg("name", share);
     let schedule = dsm.call(&call("get_schedule").version(1))?;
-    let taken = dsm.call(
-        &call("list")
-            .version(2)
-            .arg("additional", vec!["schedule_snapshot"]),
-    )?;
+    let taken = taken(dsm, share)?;
     let locked = match lock {
         Lock::NoPackage => false,
         Lock::Supported(_) | Lock::Unknown => {
@@ -183,7 +227,7 @@ fn newest(v: &Value, now: Timestamp) -> Result<Option<f64>> {
     let ages: Vec<f64> = scheduled
         .iter()
         .filter_map(|s| snapshot_time(&text(s, "time")))
-        .map(|t| (now.as_second() - t.as_second()) as f64 / 3600.0)
+        .map(|t| hours_between(t, now))
         .collect();
     if ages.is_empty() && !scheduled.is_empty() {
         return Err(Error::failed("cannot read the times of the snapshots"));
@@ -328,6 +372,30 @@ mod tests {
         assert!(!s.locked && !s.lock_supported && s.unreadable.is_none());
         let e = load_at(&nas().fails(SNAPSHOT, "get_schedule", 102), &[], now()).unwrap_err();
         assert!(e.is_unsupported());
+        // A missing method or version is no statement about the package.
+        for code in [103, 104] {
+            for (api, method) in [(RETENTION, "info"), (SNAPSHOT, "get_schedule")] {
+                let s = &load_at(&nas().fails(api, method, code), &[], now()).unwrap()[0];
+                assert!(s.unreadable.is_some(), "{api} {code}");
+            }
+            let e = load_at(&nas().fails("SYNO.Core.Share", "list", code), &[], now()).unwrap_err();
+            assert!(!e.is_unsupported(), "{e}");
+        }
+    }
+
+    #[test]
+    fn ages_are_complete_or_an_error() {
+        let manual = json!({"time": "GMT+00-2026.10.01-03.30.01", "schedule_snapshot": false});
+        let ages = |v: Value| ages_at(&v, now());
+        assert_eq!(ages(json!({"snapshots": [manual]})).unwrap(), [696.0]);
+        assert!(ages(json!({"snapshots": []})).unwrap().is_empty());
+        for bad in [
+            json!({}),
+            json!({"snapshots": [manual], "total": 2}),
+            json!({"snapshots": [manual, {"time": "?"}]}),
+        ] {
+            assert!(ages(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]

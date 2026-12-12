@@ -1,6 +1,6 @@
 //! Applies a plan step by step and reads every setting back.
 use super::plan::{Action, Change, Check, FirewallChange, Plan, Step, apply_profile, set_profile};
-use super::snapshots::{BY_DAYS, RETENTION, SNAPSHOT};
+use super::snapshots::{BY_DAYS, RETENTION, SNAPSHOT, set_retention};
 use crate::commands::security::address::{Connect, host_port, parse_source};
 use crate::commands::security::firewall::{self, APPLY, FIREWALL};
 use crate::commands::security::{audit::no_session, state};
@@ -40,7 +40,7 @@ pub fn run(ctx: &Ctx, plan: &Plan, connect: Connect) -> Vec<Done> {
             None => one(ctx, step, connect),
         };
         if let Err(e) = &result
-            && no_session(e)
+            && no_session(&*ctx.dsm, e)
         {
             lost = Some(e.to_string());
         }
@@ -68,7 +68,12 @@ fn one(ctx: &Ctx, step: &Step, connect: Connect) -> Result<()> {
                     wait(dsm, &status, &answer)?;
                 }
             }
-            verify(dsm, check)
+            match (verify(dsm, check), check) {
+                (Err(e), Check::Retention { share, before, .. }) if !no_session(dsm, &e) => {
+                    Err(retention_undone(dsm, share, before, e))
+                }
+                (result, _) => result,
+            }
         }
         Action::Root(script, check) => {
             let job = RootJob {
@@ -82,6 +87,32 @@ fn one(ctx: &Ctx, step: &Step, connect: Connect) -> Result<()> {
         }
         Action::Firewall(f) => firewall(dsm, f, connect),
     }
+}
+
+fn get_retention(dsm: &dyn Dsm, share: &str) -> Result<Value> {
+    dsm.call(&Call::read(RETENTION, "get").version(1).arg("name", share))
+}
+
+/// A retention that is not the intended one may delete any number of snapshots.
+fn retention_undone(dsm: &dyn Dsm, share: &str, before: &Value, why: Error) -> Error {
+    let policy = |v: &Value| number(v, "policyType");
+    let back = dsm
+        .call(&set_retention(share, before))
+        .and_then(|_| get_retention(dsm, share))
+        .and_then(|v| {
+            if policy(&v) == policy(before) {
+                Ok(())
+            } else {
+                Err(Error::failed("it reads back differently too"))
+            }
+        });
+    Error::failed(match back {
+        Ok(()) => format!("{why}. The previous one is set again"),
+        Err(e) => format!(
+            "{why}. The previous one could not be set again ({e}): correct it in Snapshot \
+             Replication now, because DSM may delete snapshots"
+        ),
+    })
 }
 
 /// Waits for the job whose `task_id` is in `started`.
@@ -139,25 +170,18 @@ fn verify(dsm: &dyn Dsm, check: &Check) -> Result<()> {
                 flag(&v["enable_snapshot_schedule"]) == Some(true) && text(&v, "task_id") != "-1";
             expect(on, "there is still no schedule")
         }
-        Check::Retention { share, days } => {
-            let v = dsm.call(
-                &Call::read(RETENTION, "get")
-                    .version(1)
-                    .arg("name", share.as_str()),
-            )?;
+        Check::Retention { share, days, .. } => {
+            let v = get_retention(dsm, share)?;
             let ok = number(&v, "policyType") == Some(BY_DAYS)
                 && number(&v, "retainDay") == Some(u64::from(*days));
-            expect(
-                ok,
-                "the retention is not the one that was set; check it in Snapshot Replication",
-            )
+            expect(ok, "the retention is not the one that was set")
         }
         Check::PackageStopped { id } => state::wait_package(dsm, id, false),
         Check::Smb2 => expect(state::smb(dsm)?.min >= 1, "SMB1 is still allowed"),
         Check::QuickconnectOff => expect(!state::quickconnect(dsm)?, "QuickConnect is still on"),
         Check::UpnpOff => expect(!state::upnp(dsm)?, "the port forwarding is still on"),
         Check::RouterOff => {
-            let left = state::router_rules(dsm)?.unwrap_or_default();
+            let left = state::router_rules(dsm)?;
             expect(
                 !left.iter().any(state::router_rule_on),
                 "some router rules are still enabled",
@@ -269,13 +293,18 @@ fn start_profile(dsm: &dyn Dsm, name: &str) -> Result<()> {
     result
 }
 
-/// A new connection, because an established one survives every firewall rule.
+/// A new connection, because an established one survives every firewall rule. The undo needs that
+/// old one, and both DSM and this program close a connection that is not used for a while:
+/// therefore something is sent over it before the first and after each attempt.
 fn reachable(dsm: &dyn Dsm, (host, port): (&str, u16), connect: Connect) -> bool {
+    let _ = firewall::enabled(dsm);
     for attempt in 0..3 {
         if attempt > 0 {
             pause();
         }
-        if connect(host, port) && firewall::enabled(dsm).is_ok() {
+        let open = connect(host, port);
+        let alive = firewall::enabled(dsm).is_ok();
+        if open && alive {
             return true;
         }
     }
@@ -308,28 +337,54 @@ fn undone(
     connect: Connect,
 ) -> Error {
     let name = &f.before.name;
-    let restored = dsm.call(&set_profile(old_profile(f))).and_then(|_| {
-        if f.before.enabled {
-            start_profile(dsm, name)
-        } else {
-            dsm.call(
-                &Call::write(FIREWALL, "set")
-                    .version(1)
-                    .arg("enable_firewall", false)
-                    .arg("profile_name", name.as_str()),
-            )
-            .map(|_| ())
+    let store = || dsm.call(&set_profile(old_profile(f))).map(|_| ());
+    let mut problems = Vec::new();
+    let mut note = |what: &str, result: Result<()>| {
+        if let Err(e) = result {
+            problems.push(format!("{what}: {e}"));
         }
-    });
-    match restored {
-        Ok(()) if reachable(dsm, target, connect) => Error::failed(format!(
-            "{why}. The previous firewall settings are active again"
-        )),
-        Ok(()) => Error::failed(format!(
-            "{why}. The previous settings were sent, but the NAS still does not answer. {WAY_BACK}"
-        )),
-        Err(e) => Error::failed(format!(
-            "{why}. Going back to the previous settings failed too ({e}). {WAY_BACK}"
-        )),
+    };
+    if f.before.enabled {
+        let restored = store().and_then(|_| start_profile(dsm, name));
+        note("the previous rules are not back", restored);
+    } else {
+        // Off first: that alone lets this computer in again. The stored rules matter only when
+        // somebody switches the firewall on later, so neither may depend on the other.
+        let off = Call::write(FIREWALL, "set")
+            .version(1)
+            .arg("enable_firewall", false)
+            .arg("profile_name", name.as_str());
+        note(
+            "switching the firewall off failed",
+            dsm.call(&off).map(|_| ()),
+        );
+        note("the previous rules are not stored again", store());
     }
+    let inside = reachable(dsm, target, connect);
+    if let Ok((on, _)) = firewall::enabled(dsm)
+        && on != f.before.enabled
+    {
+        note(
+            "read back",
+            Err(Error::failed(if on {
+                "the firewall is still on"
+            } else {
+                "the firewall is off"
+            })),
+        );
+    }
+    let problems = problems.join("; ");
+    Error::failed(match (inside, problems.is_empty()) {
+        (true, true) => format!("{why}. The previous firewall settings are active again"),
+        (true, false) => format!(
+            "{why}. This computer can connect again, but not everything is as before \
+             ({problems}): check Control Panel > Security > Firewall"
+        ),
+        (false, true) => format!(
+            "{why}. The previous settings were sent, but the NAS still does not answer. {WAY_BACK}"
+        ),
+        (false, false) => format!(
+            "{why}. Going back to the previous settings failed too ({problems}). {WAY_BACK}"
+        ),
+    })
 }

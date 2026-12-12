@@ -32,17 +32,19 @@ pub fn dsm(version: &Result<DsmVersion>) -> Item {
             format!("DSM {v} is affected by {open}"),
             "update DSM in Control Panel > Update & Restore",
         )
-    } else if !unknown.is_empty() || verdicts.is_empty() {
+    } else if !advisories::knows_version(&verdicts) {
         Item::warn(
             ID,
             format!("DSM {v}: the advisories {unknown} do not say whether it is affected"),
             "compare with https://www.synology.com/en-global/security/advisory",
         )
     } else {
-        Item::pass(
-            ID,
-            format!("DSM {v} has the fixes of {}", of(&[State::Patched])),
-        )
+        let fixed = format!("DSM {v} has the fixes of {}", of(&[State::Patched]));
+        if unknown.is_empty() {
+            Item::pass(ID, fixed)
+        } else {
+            Item::info(ID, format!("{fixed}; {unknown} does not name this branch"))
+        }
     }
 }
 
@@ -70,13 +72,16 @@ pub fn updates(dsm: &dyn Dsm) -> Item {
         Ok(false) => Item::warn(ID, "important updates are not installed automatically", DO),
         // Only the values known to include security updates count.
         Ok(true)
-            if kind.is_empty()
-                || ["security", "hotfix", "nano", "all"]
-                    .iter()
-                    .any(|k| kind.contains(k)) =>
+            if ["security", "hotfix", "nano", "all"]
+                .iter()
+                .any(|k| kind.contains(k)) =>
         {
             Item::pass(ID, "updates are installed automatically")
         }
+        Ok(true) if kind.is_empty() => Item::skip(
+            ID,
+            "automatic updates are on, but DSM does not say which ones it installs",
+        ),
         Ok(true) => Item::skip(
             ID,
             format!("automatic updates are on, but their type {kind:?} is not known"),
@@ -219,9 +224,9 @@ pub fn snapshots(dsm: &dyn Dsm, config: &Snapshots, fresh: &[String]) -> Vec<Ite
         Ok(s) if s.is_empty() => vec![Item::skip(ID, "DSM lists no shared folder")],
         Ok(s) => s.iter().map(|s| share(s, config, fresh)).collect(),
         Err(e) if e.is_unsupported() => {
-            vec![Item::skip(
+            vec![Item::info(
                 ID,
-                "this NAS offers no snapshots of shared folders",
+                "this NAS offers no snapshots of shared folders; only backups elsewhere help",
             )]
         }
         Err(e) => vec![Item::skip(ID, e)],
@@ -234,14 +239,22 @@ fn share(s: &ShareSnapshots, config: &Snapshots, fresh: &[String]) -> Item {
     if let Some(e) = &s.unreadable {
         return Item::skip(id, e);
     }
-    if s.locked && !s.lock_supported {
-        return Item::fail(
-            id,
-            "the immutable lock is on, but this model does not support it: DSM then silently \
-             takes no scheduled snapshots",
-            "turn the lock off (`nasctl incident fix --only snapshot-lock`)",
-        );
-    }
+    // DSM's list of features alone proves nothing; snapshots that do not come do.
+    let late = |found: String, action: &str| {
+        if s.locked && !s.lock_supported {
+            Item::fail(
+                id.clone(),
+                format!(
+                    "{found}; the immutable lock is on, and DSM does not list support for it on \
+                     this model. Without support DSM silently takes no scheduled snapshots"
+                ),
+                "if this model has no immutable snapshots, turn the lock off (`nasctl incident \
+                 fix --only snapshot-lock`)",
+            )
+        } else {
+            Item::fail(id.clone(), found, action)
+        }
+    };
     match (s.schedule_enabled, s.newest_scheduled_hours) {
         (None, _) => Item::fail(id, "no snapshot schedule", DO),
         (Some(false), _) => Item::fail(
@@ -257,17 +270,15 @@ fn share(s: &ShareSnapshots, config: &Snapshots, fresh: &[String]) -> Item {
             "scheduled just now; the first snapshot is still to come",
             "run the audit again tomorrow",
         ),
-        (Some(true), Some(h)) => Item::fail(
-            id,
+        (Some(true), Some(h)) => late(
             format!(
                 "newest scheduled snapshot is {h} hours old, more than {}",
                 config.max_age_hours
             ),
             "look for errors in Snapshot Replication and check the free space",
         ),
-        (Some(true), None) => Item::fail(
-            id,
-            "the schedule has not taken any snapshot",
+        (Some(true), None) => late(
+            "the schedule has not taken any snapshot".into(),
             "look for errors in Snapshot Replication",
         ),
     }

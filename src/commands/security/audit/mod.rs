@@ -1,5 +1,5 @@
 //! The read-only audit: a list of judged items. Whatever cannot be read becomes `skip` with the
-//! reason, never `pass`.
+//! reason, never `pass`, and the command then ends with 1 as after a failure.
 pub mod deep;
 mod network;
 mod settings;
@@ -8,6 +8,7 @@ use super::address::Connect;
 use super::{ransom_scan, signins, state};
 use crate::config::parse_network;
 use crate::context::Ctx;
+use crate::dsm::Dsm;
 use crate::error::{Error, Result};
 use crate::model::version::DsmVersion;
 use crate::outcome::safe;
@@ -18,6 +19,8 @@ use std::time::Duration;
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Pass,
+    /// Worth knowing, but nothing to do and nothing left unchecked.
+    Info,
     Warn,
     Fail,
     Skip,
@@ -44,6 +47,9 @@ impl Item {
     }
     pub fn pass(id: impl Into<String>, found: impl ToString) -> Self {
         Self::new(id, Status::Pass, found)
+    }
+    pub fn info(id: impl Into<String>, found: impl ToString) -> Self {
+        Self::new(id, Status::Info, found)
     }
     pub fn skip(id: impl Into<String>, reason: impl ToString) -> Self {
         Self::new(id, Status::Skip, reason)
@@ -98,7 +104,7 @@ pub fn run(ctx: &Ctx, options: &Options, connect: Connect) -> Result<Vec<Item>> 
         parse_network(n)?;
     }
     let version = match DsmVersion::load(dsm) {
-        Err(e) if no_session(&e) => return Err(e),
+        Err(e) if no_session(dsm, &e) => return Err(e),
         v => v,
     };
     let own = state::own_addresses(dsm).map_err(|e| e.to_string());
@@ -153,35 +159,32 @@ pub fn scan_item(scan: &ransom_scan::Scan) -> Item {
             scan.describe(),
             "do not switch the NAS off; run `nasctl incident contain` and read docs/incident.md",
         )
-    } else if !scan.problems.is_empty() {
-        Item::skip(ID, scan.describe())
-    } else if !scan.not_searched.is_empty() {
-        Item::warn(
-            ID,
-            scan.describe(),
-            "search the other folders with an account that may read them",
-        )
-    } else {
+    } else if scan.clean() {
         Item::pass(ID, scan.describe())
+    } else {
+        Item::skip(ID, scan.describe())
     }
 }
 
 /// Every further call would fail in the same way.
-pub fn no_session(e: &Error) -> bool {
-    matches!(
-        e,
+pub fn no_session(dsm: &dyn Dsm, e: &Error) -> bool {
+    match e {
         Error::Unreachable(_)
-            | Error::SignIn(_)
-            | Error::AutoBlocked
-            | Error::CertificateChanged { .. }
-            | Error::NeedInput { .. }
-            | Error::Usage(_)
-            | Error::Declined
-    )
+        | Error::SignIn(_)
+        | Error::AutoBlocked
+        | Error::CertificateChanged { .. } => true,
+        // May also be about one step only: a root script needs `deploy.stage_dir`, and the
+        // password once more although a kept session works without it.
+        Error::NeedInput { .. } | Error::Usage(_) | Error::Declined => dsm.session().is_err(),
+        _ => false,
+    }
 }
 
-pub fn has_fail(items: &[Item]) -> bool {
-    items.iter().any(|i| i.status == Status::Fail)
+/// Something is wrong, or nobody knows whether it is.
+pub fn needs_attention(items: &[Item]) -> bool {
+    items
+        .iter()
+        .any(|i| matches!(i.status, Status::Fail | Status::Skip))
 }
 
 pub fn render(items: &[Item]) -> String {
@@ -189,6 +192,7 @@ pub fn render(items: &[Item]) -> String {
     for i in items {
         let status = match i.status {
             Status::Pass => "pass",
+            Status::Info => "info",
             Status::Warn => "WARN",
             Status::Fail => "FAIL",
             Status::Skip => "skip",

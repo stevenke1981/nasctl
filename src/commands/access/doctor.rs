@@ -51,7 +51,7 @@ pub fn run(ctx: &Ctx, _args: &Args) -> Result<Outcome> {
 
 /// Reads only. `ctx.dsm` tries a password once; after that nothing here signs in again.
 fn report(ctx: &Ctx, credentials: Check) -> Outcome {
-    let mut checks = vec![configuration(ctx), credentials];
+    let mut checks = vec![configuration(ctx), credentials, staging(ctx)];
     if checks[0].result == Fail {
         skip(
             &mut checks,
@@ -107,6 +107,23 @@ fn configuration(ctx: &Ctx) -> Check {
         return check(NAME, Fail, e.to_string(), "correct nas.allowed_networks");
     }
     check(NAME, Pass, file.to_string(), "")
+}
+
+/// Everything that runs as root needs this folder, and an attack is a bad moment to find out.
+fn staging(ctx: &Ctx) -> Check {
+    const NAME: &str = "staging folder";
+    let folder = ctx.config.deploy.stage_dir.trim();
+    if folder.is_empty() {
+        let detail = "deploy.stage_dir is not set: `incident contain`, `incident --deep`, \
+                      `incident fix` for the account admin and `root-exec` do not work";
+        let step = "run `nasctl setup --stage-dir /docker/.nasctl`, with a File Station folder \
+                    that only you can write to";
+        return check(NAME, Warn, detail, step);
+    }
+    match crate::files::clean_path(folder) {
+        Ok(folder) => check(NAME, Pass, folder, ""),
+        Err(e) => check(NAME, Fail, e.to_string(), "correct deploy.stage_dir"),
+    }
 }
 
 /// Says what is set up without running a command or asking.
@@ -253,7 +270,14 @@ fn judge_version(
     verdicts: &[advisories::Verdict],
 ) -> Finding {
     const STEP: &str = "update DSM: `nasctl upgrade`";
-    let worst = advisories::overall(verdicts);
+    // An advisory that does not name this branch matters only when no other one does.
+    let known = advisories::knows_version(verdicts);
+    let verdicts: Vec<_> = verdicts
+        .iter()
+        .filter(|v| !known || v.state != State::Unknown)
+        .cloned()
+        .collect();
+    let worst = advisories::overall(&verdicts);
     let names: Vec<&str> = verdicts
         .iter()
         .filter(|v| v.state == worst)

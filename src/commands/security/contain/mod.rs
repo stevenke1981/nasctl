@@ -77,6 +77,8 @@ struct List {
     spared: Vec<(Process, String)>,
     /// Asked for with `--pid`, but not possible.
     refused: Vec<String>,
+    /// There were more processes than the script can report.
+    truncated: bool,
     boot: String,
 }
 
@@ -125,17 +127,23 @@ fn list(ctx: &Ctx, pids: &[u32]) -> Result<List> {
         .and_then(|r| r.first())
         .map(|f| f.raw.clone())
         .ok_or_else(|| Error::failed("the script did not report the boot id"))?;
-    let all = process::read(section("processes")?)
+    let processes = section("processes")?;
+    let all = process::read(processes)
         .ok_or_else(|| Error::failed("the list of processes has an unexpected form"))?;
     Ok(List {
         boot,
+        truncated: processes.truncated,
         ..choose(all, pids, &own)
     })
 }
 
+const TRUNCATED: &str = "there are more suspicious processes than the script can report, so some may \
+                         still be encrypting; run this command again";
+
 /// Who is frozen. Never process 1, kernel threads, or the script and its parents.
 fn choose(all: Vec<Process>, pids: &[u32], own: &[String]) -> List {
     let mut out = List::default();
+    let own = process::own(&all, own);
     for pid in pids {
         if !all.iter().any(|p| p.pid == *pid) {
             out.refused.push(format!("{pid}: no such process"));
@@ -144,7 +152,7 @@ fn choose(all: Vec<Process>, pids: &[u32], own: &[String]) -> List {
     for p in all {
         let asked = pids.contains(&p.pid);
         let reasons = p.reasons();
-        let protected = p.pid <= 1 || p.is_kernel() || own.contains(&p.pid.to_string());
+        let protected = p.pid <= 1 || p.is_kernel() || own.contains(&p.pid);
         if protected {
             if asked {
                 out.refused
@@ -217,13 +225,16 @@ fn contain(ctx: &Ctx, args: &Args, file: &Path, origin: String) -> Result<Outcom
     // Stopping the synchronisation is worth it even when the processes cannot be listed.
     let list = match list(ctx, &args.pid) {
         Ok(l) => l,
-        Err(e) if args.stop_sync && !super::audit::no_session(&e) => {
+        Err(e) if args.stop_sync && !super::audit::no_session(dsm, &e) => {
             problems.push(format!("the processes could not be listed: {e}"));
             List::default()
         }
         Err(e) => return Err(e),
     };
     problems.extend(list.refused.iter().cloned());
+    if list.truncated {
+        problems.push(TRUNCATED.into());
+    }
     let mut sync = Vec::new();
     if args.stop_sync {
         match state::packages(dsm) {
@@ -299,12 +310,17 @@ fn contain(ctx: &Ctx, args: &Args, file: &Path, origin: String) -> Result<Outcom
     let mut remaining: Vec<String> = Vec::new();
     if !done.is_empty() {
         match self::list(ctx, &args.pid) {
-            Ok(l) => remaining.extend(
-                l.targets
-                    .iter()
-                    .filter(|p| !matches!(p.state.as_str(), "T" | "t"))
-                    .map(Process::describe),
-            ),
+            Ok(l) => {
+                remaining.extend(
+                    l.targets
+                        .iter()
+                        .filter(|p| !matches!(p.state.as_str(), "T" | "t"))
+                        .map(Process::describe),
+                );
+                if l.truncated && !list.truncated {
+                    problems.push(TRUNCATED.into());
+                }
+            }
             Err(e) => problems.push(format!("the result could not be checked: {e}")),
         }
     }

@@ -14,6 +14,9 @@ Last checked: 2026-12-13.
    asks, and pauses them with `SIGSTOP`. It never ends them. It also stops Cloud Sync, Synology
    Drive and Hyper Backup, so that encrypted files do not replace good copies elsewhere.
    `nasctl incident contain --release` undoes exactly this.
+   Freezing needs [`deploy.stage_dir`](configuration.md#staging-folder). Without it only the sync
+   packages are stopped, and nasctl ends with exit status 1. Set it now if you have not been attacked:
+   `nasctl setup --stage-dir /docker/.nasctl`.
 4. If the process that writes encrypted files is DSM's own file service, another computer is
    encrypting over the network. Disconnect that computer.
 5. **Get professional help** before anything else is changed. nasctl does not capture memory and
@@ -27,7 +30,8 @@ Last checked: 2026-12-13.
 - The ransom note and a few encrypted files together with their unencrypted originals.
 - **Old snapshots.** Do not let a retention policy run and do not create many new snapshots.
   `nasctl incident fix` refuses to set a retention while it finds encrypted files or cannot search
-  everywhere.
+  everywhere, and also when snapshots exist that are older than `snapshots.retain_days`, because DSM
+  would delete them at once. `--accept-snapshot-rotation` overrides both.
 
 ### Afterwards
 
@@ -67,6 +71,19 @@ prove that a NAS is clean.
 ## Closing the holes
 
 `nasctl incident` shows what is open, `nasctl incident fix --dry-run` what would be changed.
+`nasctl incident` and `nasctl ransom-scan` end with exit status 1 when something is wrong **or could
+not be checked**; `skip` is never good news. Two cases that need your own eyes:
+
+- DSM answers the question for its router rules with an error when no router is set up, and Synology
+  documents no code for that. nasctl therefore reports the check as skipped: look at Control Panel >
+  External Access > Router Configuration.
+- `ransom-scan` looks for the files of this one campaign, in what the account may read. It names
+  shared folders, and folders right below them, that are closed to the account. File Station does
+  not tell about closed folders deeper down.
+
+`incident fix` turns an immutable-snapshot lock off only when scheduled snapshots stopped coming and
+DSM does not list support for the lock, or when you ask for it with `--only snapshot-lock`.
+
 Update DSM first. Builds that fix the advisories nasctl tracks (all pages read on 2026-12-13):
 
 | Branch | Needed | Because of |
@@ -83,10 +100,22 @@ Packages: [SA-26:14][sa2614] and [SA-26:22][sa2622] (Calendar, Mail Station, PHP
 
 ## If the firewall shut you out
 
-Use a computer in one of the allowed networks. Otherwise hold the RESET button of the NAS for about
-4 seconds until it beeps: that disables the firewall rules and auto block, but also resets the
-`admin` account and the network settings ([Synology][reset]). Do **not** do this while files are
-being encrypted.
+`incident fix` adds your own address and the expected networks first, reads the stored rules back,
+and only then turns them on. Then it opens a new connection. If that fails three times, it switches
+the firewall back over the connection that was open before the change, which the rules do not cut.
+
+**That undo happens only while nasctl runs.** If nasctl is killed, or your computer sleeps, restarts
+or loses its network between the change and the end of the test (usually some seconds), the new
+rules stay active. They normally let you in, because your address is in them.
+If they do not:
+
+1. Try again from a computer in one of the allowed networks (`nas.allowed_networks`; without that
+   setting all private networks are allowed), in the same network as the NAS and without a VPN.
+2. Sign in to DSM there and switch the firewall off in Control Panel > Security > Firewall, or
+   correct the rules named `nasctl`.
+3. As the last resort hold the RESET button of the NAS for about 4 seconds until it beeps: that
+   disables the firewall rules and auto block, but also resets the `admin` account and the network
+   settings ([Synology][reset]). Do **not** do this while files are being encrypted.
 
 [syno]: https://www.synology.com/en-global/company/news/article/C3RB3R
 [360]: https://www.360.cn/n/13055.html

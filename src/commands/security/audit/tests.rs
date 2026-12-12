@@ -32,7 +32,7 @@ fn a_healthy_nas_has_no_failures_and_is_only_read() {
     for i in &items {
         // No advisory from 2024 says anything about DSM 7.4.
         let expected = if i.id == "dsm-version" {
-            Status::Warn
+            Status::Info
         } else {
             Status::Pass
         };
@@ -64,7 +64,7 @@ fn a_weak_nas() {
     }
     assert_eq!(find(&items, "firewall").status, Status::Warn);
     assert_eq!(find(&items, "automatic-updates").status, Status::Warn);
-    assert!(has_fail(&items));
+    assert!(needs_attention(&items));
     assert!(nas.dsm.writes().is_empty());
 }
 
@@ -177,6 +177,86 @@ fn smb1_matters_less_while_smb_is_off() {
     assert_eq!(smb(true, 9), Status::Skip);
 }
 
+/// DSM writes the log in the language of the NAS.
+#[test]
+fn a_log_without_a_recognised_sign_in_proves_nothing() {
+    let other = |time: &str| json!({"time": time, "descr": "用戶 [eve] 從 [203.0.113.9] 登入"});
+    let recent = other("2026/12/13 11:30:00");
+    let mut old = log(ME, "ops", true);
+    old["time"] = json!("2026/11/01 10:00:00");
+    for entries in [
+        json!([recent]),
+        // The language was changed in the meantime.
+        json!([recent, old]),
+        json!([other("2026/11/01 11:00:00")]),
+    ] {
+        for id in ["external-sign-ins", "failed-sign-ins"] {
+            let status = after("/log", entries.clone(), id);
+            assert_eq!(status, Status::Skip, "{id}: {entries}");
+        }
+    }
+    let quiet = after("/log", json!([old]), "external-sign-ins");
+    assert_eq!(quiet, Status::Pass, "nobody signed in lately");
+}
+
+#[test]
+fn an_unnamed_update_type_is_not_good() {
+    let status = |v: Value| after("/updates", v, "automatic-updates");
+    assert_eq!(status(json!({"autoupdate_enable": true})), Status::Skip);
+    let kind = |k: &str| status(json!({"autoupdate_enable": true, "autoupdate_type": k}));
+    assert_eq!(kind(""), Status::Skip);
+    assert_eq!(kind("hotfix-security"), Status::Pass);
+}
+
+#[test]
+fn a_failing_router_list_is_not_good_news() {
+    for code in [105, 6000] {
+        let mut nas = FakeNas::healthy();
+        nas.dsm = nas
+            .dsm
+            .fails("SYNO.Core.PortForwarding.Rules", "load", code);
+        let items = audit(&nas);
+        let i = find(&items, "router-rules");
+        assert_eq!(i.status, Status::Skip);
+        assert!(i.found.contains("no router is set up"), "{}", i.found);
+        assert!(needs_attention(&items), "not checked is not fine");
+    }
+}
+
+#[test]
+fn a_folder_that_was_not_searched_is_not_passed() {
+    let mut nas = FakeNas::healthy();
+    nas.dsm = nas.dsm.on(
+        "SYNO.Core.Share",
+        "list",
+        json!({"shares": [{"name": "docs"}, {"name": "homes"}, {"name": "secret"}]}),
+    );
+    let scan = ransom_scan::scan(&nas.dsm, Duration::ZERO).unwrap();
+    assert_eq!(scan_item(&scan).status, Status::Skip);
+}
+
+/// What `nasctl incident` ends with.
+#[test]
+fn the_exit_status_tells_fine_from_not_checked() {
+    use crate::commands::security::incident;
+    let args = incident::Args {
+        action: None,
+        hours: 24,
+        failed_threshold: 20,
+        probe: false,
+        scan: false,
+        deep: false,
+    };
+    let nas = FakeNas::healthy();
+    assert_eq!(incident::run(&nas.dsm.ctx(), &args).unwrap().exit, 0);
+    // A NAS without snapshots can do nothing about it.
+    let none = nas.dsm.clone().fails("SYNO.Core.Share", "list", 102);
+    assert_eq!(incident::run(&none.ctx(), &args).unwrap().exit, 0);
+    let mut nas = FakeNas::healthy();
+    nas.dsm = nas.dsm.fails("SYNO.Core.User", "list", 105);
+    assert_eq!(incident::run(&nas.dsm.ctx(), &args).unwrap().exit, 1);
+}
+
 #[test]
 fn sign_ins() {
     let status = |items: Value, id: &str| after("/log", items, id);
@@ -198,17 +278,18 @@ fn sign_ins() {
 fn snapshots() {
     let nas = FakeNas::healthy();
     nas.set("/shares/docs/snapshots", json!([snapshot(27)]));
-    nas.set("/shares/homes/worm_lock_enable", json!(true));
+    for s in ["docs", "homes"] {
+        nas.set(&format!("/shares/{s}/worm_lock_enable"), json!(true));
+    }
     let items = audit(&nas);
-    assert!(find(&items, "snapshots-docs").found.contains("27"));
-    assert!(has_fail(&items));
-    assert!(
-        find(&items, "snapshots-homes")
-            .found
-            .contains("does not support")
-    );
+    let docs = find(&items, "snapshots-docs");
+    assert_eq!(docs.status, Status::Fail);
+    assert!(docs.found.contains("27") && docs.found.contains("does not list support"));
+    // Snapshots are taken, so the lock does no harm whatever DSM lists.
+    assert_eq!(find(&items, "snapshots-homes").status, Status::Pass);
     nas.set("/worm", json!(true));
-    assert_eq!(find(&audit(&nas), "snapshots-homes").status, Status::Pass);
+    let items = audit(&nas);
+    assert!(!find(&items, "snapshots-docs").found.contains("lock"));
     nas.set("/shares/docs/snapshots", json!([]));
     assert_eq!(find(&audit(&nas), "snapshots-docs").status, Status::Fail);
     let fresh = Options {
