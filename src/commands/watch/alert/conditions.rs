@@ -52,9 +52,7 @@ pub fn firewall(dsm: &dyn Dsm) -> Vec<Finding> {
 
 /// One finding for each advisory that is not patched.
 pub fn verdict_findings(version: &DsmVersion, verdicts: &[advisories::Verdict]) -> Vec<Finding> {
-    let some_known = verdicts
-        .iter()
-        .any(|v| v.state != advisories::State::Unknown);
+    let some_known = advisories::knows_version(verdicts);
     let g = "dsm";
     let mut out = Vec::new();
     for v in verdicts {

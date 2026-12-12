@@ -196,6 +196,44 @@ fn processes_and_the_script_itself() {
     assert_eq!(with(&["9", "5"]), Status::Skip);
 }
 
+/// Task Scheduler may run the task from a temporary folder; the runner's output reader is a
+/// subshell of it and no parent of this script.
+#[test]
+fn the_output_reader_of_the_root_runner_is_not_suspicious() {
+    let task = "/bin/sh\n/volume1/@tmp/task/4711";
+    let row = |pid, parent, args| [pid, "5", parent, "S", "/bin/sh", "sh", args, "0", ""];
+    let judge = |reader: [&str; 9]| {
+        let mut o = clean();
+        o.processes = section("self", &[&["77"], &["76"], &["70"]])
+            + &section("processes", &[&row("70", "60", task), &reader]);
+        o.status("deep-processes")
+    };
+    assert_eq!(judge(row("71", "70", task)), Status::Pass);
+    assert_eq!(judge(row("71", "70", "/bin/sh\n/tmp/other")), Status::Warn);
+    assert_eq!(judge(row("71", "1", task)), Status::Warn);
+}
+
+#[test]
+fn a_truncated_process_list_is_never_a_complete_result() {
+    let judge = |exe: &str, args: &str| {
+        let row = ["9", "5", "1", "S", exe, "x", args, "0", ""];
+        let mut o = clean();
+        o.processes = section("self", &[&["77"]]) + &section("processes", &[&row]);
+        o.processes = o.processes.replace("\nE processes ", "\nT processes ");
+        let items = o.judge(None);
+        items
+            .into_iter()
+            .find(|i| i.id == "deep-processes")
+            .unwrap()
+    };
+    let mild = judge("/bin/sh", "sh\n/tmp/a");
+    assert_eq!(mild.status, Status::Skip);
+    assert!(mild.found.contains("/bin/sh"), "{}", mild.found);
+    let bad = judge("/usr/bin/libgld", "x");
+    assert_eq!(bad.status, Status::Fail);
+    assert!(bad.found.contains("more than"), "{}", bad.found);
+}
+
 #[test]
 fn an_attempt_is_only_called_successful_with_other_traces() {
     let mut o = clean();

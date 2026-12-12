@@ -73,8 +73,7 @@ pub fn remote_access(dsm: &dyn Dsm) -> Vec<Item> {
     ];
     const ID: &str = "router-rules";
     items.push(match state::router_rules(dsm) {
-        Ok(None) => Item::pass(ID, "DSM manages no router"),
-        Ok(Some(rules)) => {
+        Ok(rules) => {
             let on: Vec<String> = rules
                 .iter()
                 .filter(|r| state::router_rule_on(r))
@@ -97,7 +96,7 @@ pub fn remote_access(dsm: &dyn Dsm) -> Vec<Item> {
                 )
             }
         }
-        Err(e) => Item::skip(ID, e),
+        Err(e) => Item::skip(ID, format!("{e}. {}", state::MAYBE_NO_ROUTER)),
     });
     items
 }
@@ -119,6 +118,11 @@ pub fn log(log: Result<Log>, config: &Config, options: &Options) -> Vec<Item> {
         return skip("the connection log is empty: logging is off, or somebody cleared it".into());
     }
     let hours = options.hours;
+    let unrecognised = log.unrecognised().then(|| {
+        "no entry of the connection log was recognised as a sign-in; it may be in a language \
+         nasctl does not read"
+            .to_string()
+    });
     let partial = format!(
         "the log of the last {hours} hours is too long to read completely; use a smaller --hours"
     );
@@ -139,6 +143,8 @@ pub fn log(log: Result<Log>, config: &Config, options: &Options) -> Vec<Item> {
             "if that was not you, change the password, sign out all sessions and run the audit \
              with --deep; otherwise add the network to nas.allowed_networks",
         )
+    } else if let Some(why) = &unrecognised {
+        Item::skip(EXTERNAL, why)
     } else if log.covers_period {
         Item::pass(
             EXTERNAL,
@@ -160,6 +166,8 @@ pub fn log(log: Result<Log>, config: &Config, options: &Options) -> Vec<Item> {
             ),
             "take the sign-in page off the internet and keep auto block on",
         )
+    } else if let Some(why) = &unrecognised {
+        Item::skip(FAILED, why)
     } else if log.covers_period {
         Item::pass(FAILED, format!("{n} in the last {hours} hours"))
     } else {

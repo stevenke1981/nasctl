@@ -129,11 +129,18 @@ fn simple(
     conclude(id, what, &found, s)
 }
 
+const MORE: &str = "there is more than the script can report";
+
 fn conclude(id: &str, what: &str, found: &[String], s: &Section) -> Item {
     if !found.is_empty() {
-        Item::fail(id, format!("{what}: {}", found.join("; ")), CLEAN_UP)
+        let more = if s.truncated {
+            format!("; {MORE}")
+        } else {
+            String::new()
+        };
+        Item::fail(id, format!("{what}: {}{more}", found.join("; ")), CLEAN_UP)
     } else if s.truncated {
-        Item::skip(id, "there is more than the script can report")
+        Item::skip(id, MORE)
     } else {
         Item::pass(id, format!("no {what}"))
     }
@@ -306,9 +313,10 @@ fn processes(reply: &Reply) -> Item {
     let Some(list) = process::read(s) else {
         return Item::skip(ID, "the report about processes has an unexpected form");
     };
+    let own = process::own(&list, &own);
     let suspicious: Vec<_> = list
         .iter()
-        .filter(|p| !own.contains(&p.pid.to_string()) && !p.reasons().is_empty())
+        .filter(|p| !own.contains(&p.pid) && !p.reasons().is_empty())
         .collect();
     // A file server writing encrypted files means that a computer on the network encrypts, and
     // scheduled tasks run from temporary folders: serious, but not malware on the NAS.
@@ -318,9 +326,13 @@ fn processes(reply: &Reply) -> Item {
     });
     let text = |l: &[&process::Process]| l.iter().map(|p| p.describe()).collect::<Vec<_>>();
     if bad.is_empty() && !mild.is_empty() {
+        let found = format!("processes to look at: {}", text(&mild).join("; "));
+        if s.truncated {
+            return Item::skip(ID, format!("{MORE}. Among those it did report are {found}"));
+        }
         return Item::warn(
             ID,
-            format!("processes to look at: {}", text(&mild).join("; ")),
+            found,
             "check what started them; if DSM's file service writes encrypted files, disconnect \
              the computer that is connected to it",
         );

@@ -246,6 +246,45 @@ fn sync_is_stopped_even_if_the_processes_cannot_be_listed() {
     assert!(run_in(&ctx, &Args::default(), fake.dir.path()).is_err());
 }
 
+/// Without `deploy.stage_dir` no root script runs, but there is a session.
+#[test]
+fn sync_is_stopped_without_a_staging_folder() {
+    let fake = Fake::new(&[]);
+    fake.nas.set(
+        "/packages",
+        json!([{"id": "CloudSync", "additional": {"status": "running"}}]),
+    );
+    let mut ctx = fake.ctx(true);
+    ctx.root = Box::new(crate::root::TaskRunner);
+    let args = Args {
+        stop_sync: true,
+        ..Args::default()
+    };
+    let o = run_in(&ctx, &args, fake.dir.path()).unwrap();
+    assert_eq!(o.exit, 1);
+    assert_eq!(o.data["packages"], json!(["CloudSync"]));
+    assert!(o.text.contains("deploy.stage_dir"), "{}", o.text);
+}
+
+#[test]
+fn a_truncated_list_is_an_incomplete_result() {
+    for rows in [&[][..], &[(50, "/usr/bin/libgld", "R", 1)][..]] {
+        let fake = Fake::new(rows);
+        let mut ctx = fake.ctx(true);
+        let me = fake.clone();
+        ctx.root = Box::new(FakeRoot::new(move |job| {
+            let output = me
+                .answer(&job.script)
+                .replace("\nE processes ", "\nT processes ")
+                .replace("B processes\nE ", "B processes\nT ");
+            Ok(RootOutput { exit: 0, output })
+        }));
+        let o = run_in(&ctx, &Args::default(), fake.dir.path()).unwrap();
+        assert_eq!(o.exit, 1, "{}", o.text);
+        assert_eq!(o.text.matches("more suspicious processes").count(), 1);
+    }
+}
+
 #[test]
 fn records_are_checked_before_they_become_a_root_script() {
     let dir = tempfile::tempdir().unwrap();

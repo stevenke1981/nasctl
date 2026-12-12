@@ -84,6 +84,29 @@ pub fn read(section: &Section) -> Option<Vec<Process>> {
     section.rows.iter().map(|r| process(r)).collect()
 }
 
+/// The script's own processes: `script` and its parents, and the subshells of those, which the
+/// root runner uses to collect the output. A subshell has the command line of its parent; what
+/// merely was started by the same parent is not ours.
+pub fn own(all: &[Process], script: &[String]) -> Vec<u32> {
+    let mut own: Vec<u32> = script.iter().filter_map(|p| p.parse().ok()).collect();
+    // The list is not sorted by age, so it is gone through until nothing new turns up.
+    loop {
+        let more: Vec<u32> = all
+            .iter()
+            .filter(|p| !own.contains(&p.pid) && own.contains(&p.parent))
+            .filter(|p| {
+                all.iter()
+                    .any(|q| q.pid == p.parent && q.exe == p.exe && q.args == p.args)
+            })
+            .map(|p| p.pid)
+            .collect();
+        if more.is_empty() {
+            return own;
+        }
+        own.extend(more);
+    }
+}
+
 fn process(r: &[Field]) -> Option<Process> {
     let [pid, start, parent, state, exe, name, args, files, sample] = r else {
         return None;
@@ -223,6 +246,26 @@ pub mod tests {
         let mut p = process(9, "/opt/x");
         p.open_files = 1;
         assert_eq!(p.reasons(), [WritesEncryptedFiles]);
+    }
+
+    #[test]
+    fn subshells_of_the_script_are_its_own() {
+        let at = |pid, parent, args: &[&str]| Process {
+            parent,
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..process(pid, "/bin/sh")
+        };
+        let task = ["sh", "/tmp/task"];
+        let all = [
+            at(73, 72, &task),
+            at(72, 70, &task),
+            at(70, 1, &task),
+            at(74, 70, &["sh", "/tmp/other"]),
+            at(75, 1, &task),
+        ];
+        let mut own = own(&all, &["77".into(), "70".into()]);
+        own.sort();
+        assert_eq!(own, [70, 72, 73, 77]);
     }
 
     #[test]

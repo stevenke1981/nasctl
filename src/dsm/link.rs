@@ -322,6 +322,10 @@ impl Link {
     }
 }
 
+/// An unused connection is kept this long. `incident fix` takes a firewall change back over the
+/// connection that existed before it, and only after several attempts to open a new one.
+pub const KEEP_IDLE: Duration = Duration::from_secs(120);
+
 /// Adds to a transport error of a write that its result is unknown.
 fn unclear(effect: Effect, e: Error) -> Error {
     match (effect, e) {
@@ -364,7 +368,7 @@ fn build_client(
         .http1_only()
         .https_only(origin.is_https())
         .connect_timeout(connect_timeout)
-        .pool_idle_timeout(Duration::from_secs(15))
+        .pool_idle_timeout(KEEP_IDLE)
         .timeout(idle)
         // The address that was probed, and whose certificate was learned.
         .resolve(origin.host(), address);

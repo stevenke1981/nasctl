@@ -47,11 +47,19 @@ pub fn load(dsm: &dyn Dsm, hours: u32) -> Result<Log> {
 }
 
 impl Log {
-    pub fn recent(&self) -> impl Iterator<Item = (&Entry, &SignIn)> {
+    fn period(&self) -> impl Iterator<Item = &Entry> {
         self.entries
             .iter()
             .take_while(|e| e.time.as_str() >= self.since.as_str())
-            .filter_map(|e| Some((e, e.sign_in.as_ref()?)))
+    }
+    pub fn recent(&self) -> impl Iterator<Item = (&Entry, &SignIn)> {
+        self.period().filter_map(|e| Some((e, e.sign_in.as_ref()?)))
+    }
+    /// There are entries, but not one was understood as a sign-in: "none from outside" would
+    /// then say nothing.
+    pub fn unrecognised(&self) -> bool {
+        self.recent().next().is_none()
+            && (self.period().next().is_some() || self.entries.iter().all(|e| e.sign_in.is_none()))
     }
 }
 

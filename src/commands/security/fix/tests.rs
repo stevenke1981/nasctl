@@ -5,6 +5,10 @@ use crate::dsm::Call;
 use crate::testing::FakeRoot;
 use serde_json::{Value, json};
 use std::cell::Cell;
+use std::time::Duration;
+
+mod evidence;
+mod lockout;
 
 fn open(_: &str, _: u16) -> bool {
     true
@@ -14,6 +18,7 @@ fn open(_: &str, _: u16) -> bool {
 fn ctx(nas: &FakeNas) -> Ctx {
     let mut ctx = nas.dsm.ctx();
     ctx.yes = true;
+    ctx.config.deploy.stage_dir = "/docker/.nasctl".into();
     let n = nas.clone();
     ctx.root = Box::new(FakeRoot::new(move |job| {
         assert!(job.script.contains("method=set") && job.script.contains("'\"admin\"'"));
@@ -84,7 +89,7 @@ fn fixes_everything_in_a_safe_order() {
     assert_eq!(nas.get("/users/0/expired"), "now");
     assert_eq!(nas.get("/packages/1/additional/status"), "running");
     assert_eq!(nas.get("/active/eth0/policy"), "drop");
-    assert!(!audit::has_fail(
+    assert!(!audit::needs_attention(
         &audit::run(
             &nas.dsm.ctx(),
             &Options {
@@ -108,9 +113,7 @@ fn nothing_is_written_without_confirmation_or_in_a_dry_run() {
         dry_run: true,
         ..Args::default()
     };
-    let mut c = nas.dsm.ctx();
-    c.yes = true;
-    let o = run(&c.read_only(), &args, &open).unwrap();
+    let o = run(&ctx(&nas).read_only(), &args, &open).unwrap();
     assert_eq!(o.exit, 1);
     assert_eq!(o.data["plan"].as_array().unwrap().len(), 12);
     assert!(nas.dsm.writes().is_empty());
@@ -244,12 +247,6 @@ fn a_supported_lock_and_an_existing_schedule_stay() {
     nas.set("/shares/docs/worm_lock_enable", json!(true));
     run(&ctx(&nas), &snapshot_args(false), &open).unwrap();
     assert!(nas.dsm.writes().is_empty());
-    // Without the lock change, a schedule would silently do nothing.
-    let nas = FakeNas::weak(&[]);
-    nas.set("/shares/docs/worm_lock_enable", json!(true));
-    let o = run(&ctx(&nas), &only(Change::Snapshots), &open).unwrap();
-    assert!(refused(&o, "lock has to go first"));
-    assert_eq!(nas.get("/shares/docs/schedule/task_id"), -1);
 }
 
 #[test]

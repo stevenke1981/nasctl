@@ -342,6 +342,13 @@ fn package_version(text: &str) -> Option<(Vec<u64>, u64)> {
     Some((release, build.parse().ok()?))
 }
 
+/// Whether at least one advisory says something about this version. An advisory never names a
+/// branch that came out after it, so a single silent one is only worth a note: warning about it
+/// would never end. When all of them are silent, nothing at all is known about the version.
+pub fn knows_version(verdicts: &[Verdict]) -> bool {
+    verdicts.iter().any(|v| v.state != State::Unknown)
+}
+
 /// The worst state: vulnerable, no fix, unknown, patched, not affected. `Unknown` when empty.
 pub fn overall(verdicts: &[Verdict]) -> State {
     const WORST_FIRST: [State; 5] = [

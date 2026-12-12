@@ -1,22 +1,25 @@
 //! What `incident fix` would change, decided from reads alone.
 use super::Args;
+use super::session::Session;
 use super::snapshots;
-use crate::commands::security::address::{expected_ipv4, host_port, is_public};
+use crate::commands::security::address::expected_ipv4;
 use crate::commands::security::firewall::{self, APPLY, Firewall, Hardened, PROFILE};
 use crate::commands::security::ransom_scan::Scan;
-use crate::commands::security::signins::{self, Log};
+use crate::commands::security::signins;
 use crate::commands::security::state::{
     self, AUTOBLOCK, PACKAGE_CONTROL, QUICKCONNECT, ROUTER, SMB, UPNP,
 };
 use crate::context::Ctx;
 use crate::dsm::{Call, Dsm};
 use crate::error::Result;
+use crate::files;
 use crate::model::advisories::{self, State};
+use crate::model::snapshots::not_installed;
 use crate::model::version::DsmVersion;
 use ipnet::Ipv4Net;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::Ipv4Addr;
 
 /// In the order they are applied: what protects data first, what can cut the connection last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, serde::Serialize)]
@@ -45,15 +48,28 @@ pub enum Change {
 /// How a step is verified: by reading the setting back.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Check {
-    LockOff { share: String },
-    Scheduled { share: String },
-    Retention { share: String, days: u32 },
-    PackageStopped { id: String },
+    LockOff {
+        share: String,
+    },
+    Scheduled {
+        share: String,
+    },
+    Retention {
+        share: String,
+        days: u32,
+        before: Value,
+    },
+    PackageStopped {
+        id: String,
+    },
     Smb2,
     QuickconnectOff,
     UpnpOff,
     RouterOff,
-    Autoblock { attempts: u32, allow: Vec<String> },
+    Autoblock {
+        attempts: u32,
+        allow: Vec<String>,
+    },
     AdminOff,
 }
 
@@ -152,46 +168,6 @@ impl Plan {
     }
 }
 
-/// What the decisions about lock-outs are based on.
-struct Session {
-    host: String,
-    account: String,
-    log: Result<Log, String>,
-    nas: Vec<IpAddr>,
-}
-
-impl Session {
-    fn load(dsm: &dyn Dsm) -> Result<Self> {
-        let info = dsm.session()?;
-        Ok(Session {
-            host: host_port(&info.origin).map(|(h, _)| h).unwrap_or_default(),
-            account: info.account,
-            log: signins::load(dsm, 24).map_err(|e| e.to_string()),
-            nas: state::own_addresses(dsm).unwrap_or_default(),
-        })
-    }
-    /// The addresses a firewall has to keep open for this computer.
-    fn own(&self) -> Result<Vec<Ipv4Addr>, String> {
-        let log = self.log.as_ref().map_err(Clone::clone)?;
-        signins::this_computer(&log.entries, &self.account, &self.nas)
-    }
-    /// Why closing the ways in from the internet could cut this connection.
-    fn remote(&self) -> Option<String> {
-        if self.host.ends_with("quickconnect.to") {
-            return Some("this connection itself goes through QuickConnect".into());
-        }
-        if self.host.parse().is_ok_and(|ip| !is_public(ip)) {
-            return None;
-        }
-        match self.own() {
-            Ok(_) => None,
-            Err(e) => Some(format!(
-                "this connection may depend on it ({e}); repeat this with the NAS's LAN address"
-            )),
-        }
-    }
-}
-
 pub fn build(ctx: &Ctx, args: &Args) -> Result<Plan> {
     let dsm = &*ctx.dsm;
     let session = Session::load(dsm)?;
@@ -210,7 +186,7 @@ pub fn build(ctx: &Ctx, args: &Args) -> Result<Plan> {
     for (change, part) in parts {
         if args.wants(change)
             && let Err(e) = part(ctx, args, &session, &mut plan)
-            && !e.is_unsupported()
+            && !not_installed(&e)
         {
             plan.refuse(change, "", format!("cannot read the current setting: {e}"));
         }
@@ -314,7 +290,7 @@ fn quickconnect(ctx: &Ctx, _: &Args, session: &Session, plan: &mut Plan) -> Resu
     for (target, read, api, version, check) in switches {
         match read(dsm) {
             Ok(false) => {}
-            Err(e) if e.is_unsupported() => {}
+            Err(e) if not_installed(&e) => {}
             Err(e) => plan.refuse(C, target, e),
             Ok(true) => match session.remote() {
                 Some(why) => plan.refuse(C, target, why),
@@ -341,8 +317,16 @@ fn quickconnect(ctx: &Ctx, _: &Args, session: &Session, plan: &mut Plan) -> Resu
 
 fn router(ctx: &Ctx, _: &Args, session: &Session, plan: &mut Plan) -> Result<()> {
     const C: Change = Change::Router;
-    let Some(mut rules) = state::router_rules(&*ctx.dsm)? else {
-        return Ok(());
+    let mut rules = match state::router_rules(&*ctx.dsm) {
+        Ok(r) => r,
+        Err(e) => {
+            plan.refuse(
+                C,
+                "router rules",
+                format!("{e}. {}", state::MAYBE_NO_ROUTER),
+            );
+            return Ok(());
+        }
     };
     let on = rules.iter().filter(|r| state::router_rule_on(r)).count();
     if on == 0 {
@@ -500,6 +484,19 @@ fn admin(ctx: &Ctx, _: &Args, session: &Session, plan: &mut Plan) -> Result<()> 
         );
         return Ok(());
     };
+    let folder = ctx.config.deploy.stage_dir.trim();
+    if let Err(e) = files::clean_path(folder) {
+        let why = if folder.is_empty() {
+            "this needs a script that runs as root, and for that deploy.stage_dir has to be set \
+             (`nasctl setup --stage-dir /docker/.nasctl`). You can also disable the account in \
+             Control Panel > User & Group"
+                .to_string()
+        } else {
+            format!("deploy.stage_dir: {e}")
+        };
+        plan.refuse(C, "admin", why);
+        return Ok(());
+    }
     plan.steps.push(Step {
         change: C,
         target: "admin".into(),

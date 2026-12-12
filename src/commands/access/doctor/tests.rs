@@ -22,6 +22,7 @@ fn healthy() -> FakeDsm {
 fn ctx(dsm: &FakeDsm) -> Ctx {
     let mut ctx = dsm.ctx();
     ctx.config.nas.origins = vec!["https://192.0.2.10:5001".into()];
+    ctx.config.deploy.stage_dir = "/docker/.nasctl".into();
     ctx
 }
 
@@ -42,6 +43,7 @@ fn a_healthy_nas_passes_and_nothing_is_written() {
     let o = diagnose(&ctx(&dsm));
     for name in [
         "configuration",
+        "staging folder",
         "address",
         "certificate",
         "sign-in",
@@ -52,6 +54,18 @@ fn a_healthy_nas_passes_and_nothing_is_written() {
         assert_eq!(result(&o, name), "pass", "{name}: {}", o.text);
     }
     assert!(dsm.writes().is_empty());
+}
+
+#[test]
+fn a_missing_staging_folder_is_a_warning() {
+    for (folder, expected) in [(" ", "warn"), ("docker", "fail"), ("/docker/x", "pass")] {
+        let mut ctx = ctx(&healthy());
+        ctx.config.deploy.stage_dir = folder.into();
+        let o = diagnose(&ctx);
+        assert_eq!(result(&o, "staging folder"), expected);
+        // It stops none of the other checks.
+        assert_eq!(result(&o, "sign-in"), "pass");
+    }
 }
 
 #[test]
@@ -160,6 +174,8 @@ fn versions_are_judged_by_the_worst_advisory() {
     assert_eq!(level(&[State::Patched, State::Vulnerable], ""), Fail);
     assert_eq!(level(&[State::NoFix], ""), Fail);
     assert_eq!(level(&[State::Unknown], ""), Warn);
+    assert_eq!(level(&[State::Unknown, State::Patched], ""), Pass);
+    assert_eq!(level(&[State::Unknown, State::Vulnerable], ""), Fail);
     assert_eq!(level(&[], ""), Warn);
     assert_eq!(level(&[State::Patched], "7.4-90075"), Warn);
     assert_eq!(level(&[State::Patched], "7.3.2-86009-4"), Pass);

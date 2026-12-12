@@ -89,6 +89,15 @@ fn branches_an_advisory_does_not_name_are_unknown() {
 }
 
 #[test]
+fn one_advisory_that_names_the_branch_is_enough_to_know_the_version() {
+    let knows = |v: &str| knows_version(&dsm(&DsmVersion::parse(v).unwrap()));
+    // No advisory from 2024 names 7.4; that of 2026 do.
+    assert!(knows("7.4.1-90080-2"));
+    assert!(!knows("9.0-99999"));
+    assert!(!knows_version(&[]));
+}
+
+#[test]
 fn later_releases_of_a_branch_are_patched() {
     assert_eq!(one("7.4.1-90080", "SA-26:13"), Patched);
     assert_eq!(one("7.4.2-90100", "SA-26:21"), Patched);
