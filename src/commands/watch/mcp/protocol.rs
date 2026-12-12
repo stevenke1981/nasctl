@@ -2,16 +2,20 @@
 //!
 //! Nothing but protocol messages goes to the output. Bad input gets an error response (or is
 //! ignored when it is a notification) and the server goes on.
+use super::scrub;
 use super::tools::{Tool, tools};
 use crate::cli::Cli;
 use crate::commands;
 use crate::context::Ctx;
 use crate::error::Error;
 use crate::outcome::{Outcome, safe};
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 /// Newest first. The answer to `initialize` is the client's version when it is in this list,
 /// otherwise the first entry.
@@ -34,9 +38,30 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
+/// Longest time one tool call may take. The call is then given up on and the next one waits
+/// until it has really ended, so that abandoned work does not pile up on the NAS.
+pub const DEADLINE: Duration = Duration::from_secs(300);
+
+/// Runs one tool: the context, the tool and the command line built from the arguments.
+pub(super) type Runner =
+    Arc<dyn Fn(&Ctx, &Tool, &[String]) -> Result<Outcome, Error> + Send + Sync>;
+
 pub struct Server {
-    pub(super) ctx: Ctx,
+    pub(super) ctx: Arc<Ctx>,
     pub(super) tools: Vec<Tool>,
+    runner: Runner,
+    deadline: Duration,
+    /// A call that was given up on is still running.
+    busy: Arc<AtomicBool>,
+}
+
+/// Clears the flag when the worker ends, however it ends.
+struct Busy(Arc<AtomicBool>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 enum Line {
@@ -96,12 +121,19 @@ impl Server {
     /// Takes any connection and makes it read-only: a write is refused even when a command
     /// sends one by mistake. Nothing is confirmed and nothing is asked (stdin is the protocol).
     pub fn new(ctx: Ctx) -> Self {
+        Self::with(ctx, tools(), Arc::new(run_command), DEADLINE)
+    }
+
+    pub(super) fn with(ctx: Ctx, tools: Vec<Tool>, runner: Runner, deadline: Duration) -> Self {
         let mut ctx = ctx.read_only();
         ctx.yes = false;
         ctx.no_input = true;
         Server {
-            ctx,
-            tools: tools(),
+            ctx: Arc::new(ctx),
+            tools,
+            runner,
+            deadline,
+            busy: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -241,28 +273,80 @@ impl Server {
             Ok(a) => a,
             Err(why) => return Ok(failure(&Error::Usage(why))),
         };
-        let run = catch_unwind(AssertUnwindSafe(|| self.run(&argv)));
-        Ok(match run {
-            Ok(Ok(outcome)) => success(&outcome),
-            Ok(Err(e)) => failure(&e),
-            Err(_) => failure(&Error::failed("internal error while running the tool")),
+        Ok(match self.run(tool, argv) {
+            Ok(outcome) => success(&outcome),
+            Err(e) => failure(&e),
         })
     }
 
-    fn run(&self, argv: &[String]) -> Result<Outcome, Error> {
-        let cli = Cli::try_parse_from(argv).map_err(|e| Error::Usage(e.to_string()))?;
-        commands::run(&self.ctx, &cli.command)
+    /// Runs the command on a thread of its own, so that a call that hangs does not stop the
+    /// server from answering.
+    fn run(&self, tool: &Tool, argv: Vec<String>) -> Result<Outcome, Error> {
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err(Error::failed(
+                "an earlier call is still running after it passed the time limit; try again later",
+            ));
+        }
+        let guard = Busy(self.busy.clone());
+        let (ctx, runner, tool) = (self.ctx.clone(), self.runner.clone(), tool.clone());
+        let (send, receive) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("tool".into())
+            .spawn(move || {
+                let result = catch_unwind(AssertUnwindSafe(|| runner(&ctx, &tool, &argv)));
+                drop(guard);
+                let _ = send.send(result);
+            });
+        if spawned.is_err() {
+            self.busy.store(false, Ordering::SeqCst);
+            return Err(Error::failed("cannot start a thread for the tool"));
+        }
+        match receive.recv_timeout(self.deadline) {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(Error::failed("internal error while running the tool"))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(Error::failed(format!(
+                "the call took longer than {} seconds and was given up; narrow the arguments",
+                self.deadline.as_secs_f64()
+            ))),
+        }
     }
 }
 
+/// The command of a tool. The command line is parsed twice: once to see that it ended in the
+/// command the tool stands for (a value can never select another subcommand), once for the
+/// typed command.
+pub(super) fn run_command(ctx: &Ctx, tool: &Tool, argv: &[String]) -> Result<Outcome, Error> {
+    let matches = Cli::command()
+        .try_get_matches_from(argv)
+        .map_err(|e| Error::Usage(e.to_string()))?;
+    let mut path = Vec::new();
+    let mut at = &matches;
+    while let Some((name, inner)) = at.subcommand() {
+        path.push(name);
+        at = inner;
+    }
+    if path != tool.path {
+        return Err(Error::Usage(format!(
+            "the arguments select {}, not this tool",
+            path.join(" ")
+        )));
+    }
+    let cli = Cli::try_parse_from(argv).map_err(|e| Error::Usage(e.to_string()))?;
+    commands::run(ctx, &cli.command)
+}
+
 fn success(o: &Outcome) -> Value {
-    let size = o.data.to_string().len();
+    let mut data = o.data.clone();
+    scrub::json(&mut data);
+    let size = data.to_string().len();
     if size > MAX_DATA {
         let why =
             format!("the result is {size} bytes; narrow the arguments (a limit, a path, a time)");
         return failure(&Error::failed(why));
     }
-    let mut text = o.text.clone();
+    let mut text = scrub::text(&o.text);
     if text.len() > MAX_TEXT {
         let mut cut = MAX_TEXT;
         while !text.is_char_boundary(cut) {
@@ -275,18 +359,20 @@ fn success(o: &Outcome) -> Value {
         text.push_str(&format!("\n[needs attention: exit status {}]", o.exit));
     }
     // `structuredContent` is an object.
-    let data = if o.data.is_object() {
-        o.data.clone()
+    let data = if data.is_object() {
+        data
     } else {
-        json!({"result": o.data})
+        json!({"result": data})
     };
     json!({"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": false})
 }
 
 fn failure(e: &Error) -> Value {
+    let mut data = e.to_json();
+    scrub::json(&mut data);
     json!({
-        "content": [{"type": "text", "text": safe(&e.to_string())}],
-        "structuredContent": e.to_json(),
+        "content": [{"type": "text", "text": scrub::text(&e.to_string())}],
+        "structuredContent": data,
         "isError": true,
     })
 }

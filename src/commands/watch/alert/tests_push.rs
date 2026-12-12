@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const DAY: i64 = 86_400;
 
 #[derive(Default)]
-struct Recorder {
-    sent: Mutex<Vec<Value>>,
-    down: AtomicBool,
+pub(super) struct Recorder {
+    pub(super) sent: Mutex<Vec<Value>>,
+    pub(super) down: AtomicBool,
 }
 
 impl Sender for Recorder {
@@ -28,13 +28,13 @@ impl Recorder {
     fn messages(&self) -> Vec<Value> {
         self.sent.lock().unwrap().clone()
     }
-    fn last(&self) -> Value {
+    pub(super) fn last(&self) -> Value {
         self.messages().last().cloned().expect("a message was sent")
     }
 }
 
 /// One run at `now` against a healthy NAS that `tweak` changes.
-fn push_at(
+pub(super) fn push_at(
     dir: &Path,
     now: i64,
     hook: &Recorder,

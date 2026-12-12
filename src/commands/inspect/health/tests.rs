@@ -161,6 +161,17 @@ fn ups_states() {
         f(json!({"enable": true, "status": "low_battery"})),
         Level::Failure
     );
+    // On line and charging is fine.
+    assert_eq!(f(json!({"enable": true, "status": "OL CHRG"})), Level::Ok);
+    assert_eq!(
+        f(json!({"enable": true, "status": "OB DISCHRG"})),
+        Level::Warning
+    );
+    assert_eq!(
+        f(json!({"enable": true, "status": "OB LB"})),
+        Level::Failure
+    );
+    assert_eq!(f(json!({"enable": true, "status": "???"})), Level::Warning);
     assert_eq!(f(json!({"enable": true})), Level::Unreadable);
     assert_eq!(f(json!({"status": "online"})), Level::Unreadable);
     assert_eq!(

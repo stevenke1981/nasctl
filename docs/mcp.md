@@ -93,11 +93,21 @@ Not offered: `api`, `root-exec`, every command that changes the NAS, downloads a
 and every argument that names a local file, writes output, forces something or reveals a
 secret.
 
+## Time limit
+
+One call may take 5 minutes. After that it is given up with an error, and the server answers
+again; the abandoned command is still running, so further calls are refused ("an earlier call
+is still running") until it ends. `ransom_scan` therefore fixes `--timeout-minutes` at 1 per
+search (three searches); a search that does not finish counts as incomplete in its result.
+
 ## Safety
 
 - Every call runs on a connection that refuses writes, so a bug in a command cannot change
   the NAS. Nothing is confirmed and nothing is asked.
 - Tools are annotated `readOnlyHint: true`.
+- What the commands return is scrubbed once more before the model sees it: control characters
+  are escaped, and the value of anything named like a secret (`password`, `token`, `key`, ...)
+  is replaced by `[hidden]`. Too much is hidden rather than too little.
 - Names of accounts, folders, files, containers and packages and log lines come from the NAS
   or from people who can write to it. The server instructions tell the model to treat them
   as data, not as instructions. That helps; it does not make a hostile folder name harmless,

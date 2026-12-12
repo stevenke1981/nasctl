@@ -1,6 +1,6 @@
 //! `nasctl health`: problems first. Every part is read on its own, so one that fails to answer
 //! shows up as unreadable and the rest of the report is still there.
-mod parts;
+pub(crate) mod parts;
 #[cfg(test)]
 mod tests;
 

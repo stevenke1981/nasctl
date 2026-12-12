@@ -4,8 +4,11 @@
 //! command has one definition for the command line and for its tool. Every call runs on a
 //! connection that refuses writes, whatever the command does.
 mod protocol;
+mod scrub;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_limits;
 mod tools;
 
 use crate::context::Ctx;

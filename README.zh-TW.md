@@ -83,6 +83,20 @@ nasctl alert --no-update   # 跑一輪所有檢查，不儲存任何狀態
 
 ## 尚未在真實 NAS 上試過的部分
 
+nasctl 的任何指令都還沒有在真實的 NAS 上執行過。程式依據 Synology 的公開文件與對 DSM 7.1 至 7.4
+的觀察撰寫，只對模擬的 DSM 測試過。欄位名稱、回應格式與 DSM 的行為在你的機型與版本上可能不同；
+讀不懂回應的檢查會明說，而不會當作通過，但會變更設定的指令仍可能做錯事。
+
+請先從只讀取的指令開始：`doctor`、`status`、`health`、`storage`、`services`、`inventory`、`logs`、
+`incident`（稽核）、`ransom-scan` 與 `alert --no-update`。會變更設定的指令請依風險由高到低小心使用：
+`upgrade`（NAS 會重新啟動）、`net`（位址設錯可能切斷你自己的連線）、`incident fix`（尤其是防火牆
+那一步）、`root-exec` 與其他 root 腳本、`pkg` 與 `volume`。執行前請先有最新備份，並能實際走到 NAS
+旁邊操作（有螢幕，或至少能按電源鍵，並能從區域網路連到它）。
+
+root 腳本（`root-exec`、`net`、`incident contain`，以及 `incident fix` 的 `admin` 步驟）需要在設定中
+指定 `deploy.stage_dir`：一個帳號可寫入的 File Station 資料夾，例如 `/docker/.nasctl`。管理員可以在
+腳本執行時讀到它，所以不要把機密放進腳本。
+
 ## 授權
 
 MIT，見 [LICENSE](LICENSE)。

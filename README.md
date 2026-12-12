@@ -88,6 +88,25 @@ For regular checks see [docs/alerts.md](docs/alerts.md); for an AI assistant see
 
 ## Not tried on a real NAS
 
+No command of nasctl has been run against a real NAS. The code was written from Synology's
+public documentation and observations of DSM 7.1 to 7.4 and tested only against a simulated
+DSM. Field names, answer formats and DSM's behaviour may differ on your model and version; a
+check that cannot read an answer says so instead of passing, but a command that changes
+something can still do the wrong thing.
+
+Start with the commands that only read: `doctor`, `status`, `health`, `storage`, `services`,
+`inventory`, `logs`, `incident` (the audit), `ransom-scan` and `alert --no-update`. Be careful
+with the commands that change things, in this order of risk: `upgrade` (the NAS restarts),
+`net` (a wrong address can cut your own connection), `incident fix` (the firewall step),
+`root-exec` and the other root scripts, `pkg` and `volume`. Before one of them have a current
+backup and physical access to the NAS (a screen or at least the power button and a way to
+reach it from the LAN).
+
+Root scripts (`root-exec`, `net`, `incident contain` and the `admin` step of `incident fix`)
+need `deploy.stage_dir` in the configuration: a File Station folder the account can write,
+for example `/docker/.nasctl`. Administrators can read a root script while it runs, so never
+put a secret in one.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

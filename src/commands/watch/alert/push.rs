@@ -78,6 +78,31 @@ pub fn plan(
     plan
 }
 
+fn cap_pending(state: &mut State) {
+    if state.pending_events.len() > MAX_PENDING {
+        let extra = state.pending_events.len() - MAX_PENDING;
+        state.pending_events.drain(..extra);
+        state.dropped_events += extra as u64;
+    }
+}
+
+/// Keeps events for the next `--push` run. A run that does not push (a manual look) would
+/// otherwise use them up: the baseline moves on and the webhook never hears of them.
+pub fn queue_events(state: &mut State, events: &[Finding], now: i64) {
+    state
+        .pending_events
+        .extend(
+            events
+                .iter()
+                .filter(|f| f.kind == Kind::Event)
+                .map(|f| PendingEvent {
+                    finding: f.clone(),
+                    detected_at: now,
+                }),
+        );
+    cap_pending(state);
+}
+
 /// Brings `state` up to date after the POST: `delivered` is false when it failed, and then
 /// everything that was not told stays to be told next time.
 pub fn apply(
@@ -126,11 +151,7 @@ pub fn apply(
         }
     } else {
         state.pending_events = plan.events.clone();
-        if state.pending_events.len() > MAX_PENDING {
-            let extra = state.pending_events.len() - MAX_PENDING;
-            state.pending_events.drain(..extra);
-            state.dropped_events += extra as u64;
-        }
+        cap_pending(state);
     }
     // A condition that was never announced needs no "resolved".
     state

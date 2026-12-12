@@ -42,6 +42,21 @@ pub struct PendingEvent {
     pub detected_at: i64,
 }
 
+/// The last sign-in that DSM refused, to say the same thing while no new attempt is made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LastFailure {
+    pub code: String,
+    /// 4: rejected, 5: blocked by auto block.
+    pub exit: u8,
+    pub message: String,
+}
+
+/// Seconds to wait after the `failures`-th refused sign-in: 10 minutes, doubled each time, at
+/// most 6 hours. Every attempt with a wrong password counts against DSM's auto block.
+pub fn signin_pause(failures: u32) -> i64 {
+    (600_i64 << failures.saturating_sub(1).min(10)).min(6 * 3600)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -57,6 +72,10 @@ pub struct State {
     pub pending_events: Vec<PendingEvent>,
     pub dropped_events: u64,
     pub last_heartbeat: Option<i64>,
+    /// Refused sign-ins in a row, and when the next unattended run may try again.
+    pub signin_failures: u32,
+    pub signin_retry_at: Option<i64>,
+    pub signin_last: Option<LastFailure>,
 }
 
 impl Default for State {
@@ -72,6 +91,9 @@ impl Default for State {
             pending_events: Vec::new(),
             dropped_events: 0,
             last_heartbeat: None,
+            signin_failures: 0,
+            signin_retry_at: None,
+            signin_last: None,
         }
     }
 }
@@ -116,7 +138,9 @@ impl Paths {
 }
 
 impl State {
-    pub fn load(path: &Path, now: i64) -> Result<Loaded> {
+    /// `set_aside`: a file that cannot be used is renamed. Not with `--no-update`, which must
+    /// leave everything as it is.
+    pub fn load(path: &Path, now: i64, set_aside: bool) -> Result<Loaded> {
         let bytes = match std::fs::read(path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -145,15 +169,21 @@ impl State {
                     Err(e) => e.to_string(),
                 };
                 let aside = PathBuf::from(format!("{}.corrupt-{now}", path.display()));
-                let moved = match std::fs::rename(path, &aside) {
-                    Ok(()) => format!("set aside as {}", aside.display()),
-                    Err(e) => format!("and could not be set aside ({e}); it will be overwritten"),
+                let moved = if !set_aside {
+                    "it was left in place (--no-update)".to_string()
+                } else {
+                    match std::fs::rename(path, &aside) {
+                        Ok(()) => format!("it was set aside as {}", aside.display()),
+                        Err(e) => {
+                            format!("it could not be set aside ({e}) and will be overwritten")
+                        }
+                    }
                 };
                 Ok(Loaded {
                     state: State::default(),
                     first_run: true,
                     corrupt: Some(format!(
-                        "the alert state file was unusable ({why}) and {moved}"
+                        "the alert state file was unusable ({why}): {moved}"
                     )),
                 })
             }
@@ -257,7 +287,7 @@ mod tests {
     fn a_state_survives_a_round_trip_and_a_corrupt_one_is_set_aside() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s.json");
-        let first = State::load(&path, 5).unwrap();
+        let first = State::load(&path, 5, true).unwrap();
         assert!(first.first_run && first.corrupt.is_none());
         let mut s = State {
             last_run: Some(7),
@@ -272,19 +302,19 @@ mod tests {
         );
         s.save(&path).unwrap();
         assert!(!dir.path().join("s.json.tmp").exists());
-        let back = State::load(&path, 5).unwrap();
+        let back = State::load(&path, 5, true).unwrap();
         assert!(!back.first_run);
         assert_eq!(back.state, s);
 
         std::fs::write(&path, b"{ not json").unwrap();
-        let bad = State::load(&path, 99).unwrap();
+        let bad = State::load(&path, 99, true).unwrap();
         assert!(bad.first_run);
         assert!(bad.corrupt.unwrap().contains("set aside"));
         assert!(dir.path().join("s.json.corrupt-99").exists());
         assert!(!path.exists());
 
         std::fs::write(&path, br#"{"version": 99}"#).unwrap();
-        assert!(State::load(&path, 100).unwrap().corrupt.is_some());
+        assert!(State::load(&path, 100, true).unwrap().corrupt.is_some());
     }
 
     #[test]

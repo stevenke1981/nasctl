@@ -76,6 +76,39 @@ pub fn storage(s: &Storage) -> Vec<Finding> {
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpsState {
+    Low,
+    OnBattery,
+    /// On line, also while the battery charges (`OL CHRG`).
+    Online,
+    Unknown,
+}
+
+/// The one rule for the UPS state text, as DSM sends it (`OL`, `OL CHRG`, `OB DISCHRG`, `LB`,
+/// `online`, `on_battery`). Used by `health` and by `alert`.
+pub fn ups_state(status: &str) -> UpsState {
+    let lower = status.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let has = |names: &[&str]| words.iter().any(|w| names.contains(w));
+    if has(&["lb"]) || lower.contains("low") {
+        UpsState::Low
+    } else if has(&["ob", "onbatt", "onbattery", "discharging", "dischrg"])
+        || lower.contains("battery")
+    {
+        UpsState::OnBattery
+    } else if has(&[
+        "ol", "online", "normal", "chrg", "charging", "trim", "boost",
+    ]) {
+        UpsState::Online
+    } else {
+        UpsState::Unknown
+    }
+}
+
 /// `answer` is the result of `SYNO.Core.ExternalDevice.UPS get`. The field names are not
 /// documented, so an answer without an `enable` flag is unreadable rather than "no UPS".
 pub fn ups(answer: Result<Value>) -> Finding {
@@ -110,23 +143,22 @@ pub fn ups(answer: Result<Value>) -> Finding {
             Level::Unreadable,
             "enabled but DSM reports no state".to_string(),
         )
-    } else if status.contains("low") || status == "lb" {
-        (
-            Level::Failure,
-            format!("{status}: the battery is nearly empty"),
-        )
-    } else if status.contains("battery") || status == "ob" {
-        (
-            Level::Warning,
-            format!("{status}: running on battery, mains power is out"),
-        )
-    } else if matches!(status.as_str(), "online" | "ol" | "normal") {
-        (Level::Ok, status.clone())
     } else {
-        (
-            Level::Warning,
-            format!("state \"{status}\" is not recognized"),
-        )
+        match ups_state(&status) {
+            UpsState::Low => (
+                Level::Failure,
+                format!("{status}: the battery is nearly empty"),
+            ),
+            UpsState::OnBattery => (
+                Level::Warning,
+                format!("{status}: running on battery, mains power is out"),
+            ),
+            UpsState::Online => (Level::Ok, status.clone()),
+            UpsState::Unknown => (
+                Level::Warning,
+                format!("state \"{status}\" is not recognized"),
+            ),
+        }
     };
     let level = match charge {
         Some(c) if c < 50 && level == Level::Ok => Level::Warning,

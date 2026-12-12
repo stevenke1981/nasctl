@@ -60,10 +60,14 @@ pub const SPECS: &[Spec] = &[
         [],
         ["deep"]
     ),
+    // Three searches, each given up after `--timeout-minutes`: one minute each keeps a call
+    // inside the server's time limit. A search that does not finish counts as incomplete.
     spec!(
         "ransom_scan",
         "Search the shared folders for ransomware traces",
-        ["ransom-scan"]
+        [["ransom-scan"]],
+        ["--timeout-minutes=1"],
+        ["timeout_minutes"]
     ),
     spec!(
         "alert",

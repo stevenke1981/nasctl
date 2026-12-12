@@ -47,12 +47,13 @@ it.
 | `disk_gone` | critical | A disk of the last run is not listed now. |
 | `disk_power_cycle` | warning | The SMART attribute named Power Cycles / Power_Cycle_Count rose without a restart. |
 | `external_signin` | critical | A successful sign-in from outside `nas.allowed_networks` (without that setting: outside private addresses). |
+| `signin_log_truncated` | warning | The sign-in log has more than 20 000 entries since the last run, so the oldest were not checked. Reported once; the next run starts from here. |
 | `state_corrupt` | warning | The baseline file could not be read; it was set aside and a new one started. |
 
 **What could not be read** is never reported as fine. Each check that fails produces
 `<name>_unreadable` (a `warning`) with the reason, for example `firewall_unreadable`,
 `storage_unreadable`, `smart_unreadable`, `signin_log_unreadable`, `clock_unreadable`,
-`uptime_unreadable`, `config_unreadable`. An answer of the wrong shape counts as unreadable,
+`uptime_unreadable`, `config_unreadable`. A sign-in log that has entries but none that reads as a sign-in (another wording or language) is `signin_log_unreadable`, too. An answer of the wrong shape counts as unreadable,
 too. When the NAS cannot be reached or signed in to, the single finding `nas_unreachable`,
 `signin_rejected`, `auto_blocked`, `certificate_changed` or `access_unavailable` (all
 `critical`) says that no check could run.
@@ -62,9 +63,14 @@ too. When the NAS cannot be reached or signed in to, the single finding `nas_unr
 Events are found by comparing with `alert-<name>-<hash>.json` in the state folder
 (`$NASCTL_STATE_DIR`, else the per-user data folder). It is written atomically after each run
 and only one run works at a time (a lock file; a lock older than 30 minutes is taken over).
-`--no-update` looks without writing anything, so the next normal run still reports the
-events. `--since` looks for outside sign-ins since a NAS time (`2026-12-13 08:00`) or an age
-(`30m`, `2h`, `1d`) instead of since the last run.
+`--no-update` looks without writing anything (it does not even set a corrupt baseline aside),
+so the next normal run still reports the events. `--since` looks for outside sign-ins since a
+NAS time (`2026-12-13 08:00`) or an age (`30m`, `2h`, `1d`); it never starts later than the
+last run, so a manual look cannot make sign-ins that nobody has seen disappear.
+
+A run without `--push` moves the baseline, and so uses up the events of that run. When
+`alert.webhook_file` is set, those events are kept for the next `--push` run (unless you used
+`--no-update`), so a manual look does not take them away from the webhook.
 
 The baseline moves only as far as it was read: when the sign-in log cannot be read, the
 period is read again next time. Sign-ins that were reported once are remembered and not
@@ -153,13 +159,23 @@ shares = ["docs"]                      # empty: all shared folders
 max_age_hours = 26
 ```
 
+## Refused sign-ins
+
+Every run signs in, and DSM's auto block counts wrong passwords. When DSM refuses the sign-in
+(exit status 4) or blocks this address (5), unattended runs (`--no-input`, or no terminal)
+stop trying: the pause is 10 minutes after the first refusal, doubled after each further
+one, at most 6 hours. During the pause the run does not contact the NAS; it reports the same
+finding and exit status and says until when it waits. A run in a terminal tries at once. A
+successful sign-in ends the pause. The pause is kept in the baseline file, so `--no-update`
+runs neither start nor end one. An unreachable NAS or a changed certificate does not start a
+pause.
+
 ## Running it every 10 minutes
 
 The scheduler's account needs a way to sign in without a prompt (`auth.password_command`,
 the credential store, or `NASCTL_PASSWORD`); with `--no-input` a missing password is exit
-status 3 instead of a hang. Do not let a wrong password repeat: every run is one sign-in
-attempt, and DSM's auto block can lock out this computer. After changing the password, fix
-the credential first or disable the schedule.
+status 3 instead of a hang. After changing the password, fix the credential: the pause above limits the damage but
+does not replace that.
 
 Cron (`crontab -e`):
 

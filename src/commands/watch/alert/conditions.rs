@@ -3,6 +3,7 @@
 //! Every check returns findings and never fails: what cannot be read becomes an
 //! `..._unreadable` finding, and the other checks go on.
 use super::finding::{Finding, Level};
+use crate::commands::inspect::health::parts::{UpsState, ups_state};
 use crate::config::Config;
 use crate::dsm::{Call, Dsm};
 use crate::error::{Error, Result};
@@ -260,15 +261,6 @@ pub fn storage(dsm: &dyn Dsm) -> (Vec<Finding>, DiskView) {
     )
 }
 
-/// Words of a UPS status such as `OL CHRG` or `On Battery`.
-fn ups_words(status: &str) -> Vec<String> {
-    status
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
 pub fn ups(dsm: &dyn Dsm) -> Vec<Finding> {
     let g = "ups";
     let what = "the UPS state";
@@ -283,41 +275,32 @@ pub fn ups(dsm: &dyn Dsm) -> Vec<Finding> {
         return vec![];
     }
     let status = model::text(&v, "status");
-    let words = ups_words(&status);
-    let has = |w: &[&str]| words.iter().any(|x| w.contains(&x.as_str()));
-    let lower = status.to_ascii_lowercase();
-    if has(&["lb"]) || lower.contains("low") {
-        let message = format!("the UPS battery is low ({status})");
-        return vec![Finding::condition(
+    let message = |what: &str| format!("{what} ({status})");
+    match ups_state(&status) {
+        UpsState::Low => vec![Finding::condition(
             g,
             Level::Critical,
             "ups_low_battery",
             g,
-            message,
-        )];
-    }
-    if has(&["ob", "onbatt", "onbattery", "discharging"]) || lower.contains("on battery") {
-        let message = format!("the NAS runs on UPS battery ({status})");
-        return vec![Finding::condition(
+            message("the UPS battery is low"),
+        )],
+        UpsState::OnBattery => vec![Finding::condition(
             g,
             Level::Warning,
             "ups_on_battery",
             g,
-            message,
-        )];
+            message("the NAS runs on UPS battery"),
+        )],
+        UpsState::Online => vec![],
+        UpsState::Unknown => {
+            let why = if status.is_empty() {
+                "DSM sent no UPS status".to_string()
+            } else {
+                format!("unrecognised UPS status {status:?}")
+            };
+            vec![Finding::unreadable(g, g, g, what, why)]
+        }
     }
-    let online = has(&[
-        "ol", "online", "chrg", "charging", "normal", "trim", "boost", "bypass",
-    ]);
-    if online {
-        return vec![];
-    }
-    let why = if status.is_empty() {
-        "DSM sent no UPS status".to_string()
-    } else {
-        format!("unrecognised UPS status {status:?}")
-    };
-    vec![Finding::unreadable(g, g, g, what, why)]
 }
 
 /// Where a package is installed: `/volume1` of `/volume1/@appstore/Name`.

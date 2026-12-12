@@ -18,10 +18,12 @@ mod tests_checks;
 mod tests_events;
 #[cfg(test)]
 mod tests_push;
+#[cfg(test)]
+mod tests_review;
 mod webhook;
 
 use self::finding::{Finding, Kind, Level};
-use self::state::{DiskState, Lock, Paths, State};
+use self::state::{DiskState, LastFailure, Lock, Paths, State, signin_pause};
 use self::webhook::{Sender, Webhook};
 use crate::config::state_dir;
 use crate::context::Ctx;
@@ -136,15 +138,19 @@ pub(crate) fn run_with(ctx: &Ctx, args: &Args, env: &Env) -> Result<Outcome> {
     } else {
         Some(Lock::acquire(&paths.lock)?)
     };
-    let loaded = State::load(&paths.state, env.now)?;
-    let mut c = collect(
-        ctx,
-        args,
-        env,
-        &loaded.state,
-        !loaded.first_run,
-        since_arg.as_ref(),
-    );
+    let loaded = State::load(&paths.state, env.now, !args.no_update)?;
+    let paused = paused_run(ctx, &loaded.state, env.now);
+    let tried = paused.is_none();
+    let mut c = paused.unwrap_or_else(|| {
+        collect(
+            ctx,
+            args,
+            env,
+            &loaded.state,
+            !loaded.first_run,
+            since_arg.as_ref(),
+        )
+    });
     if let Some(note) = &loaded.corrupt {
         let name = &ctx.config.nas.name;
         c.findings.push(Finding::event(
@@ -169,6 +175,14 @@ pub(crate) fn run_with(ctx: &Ctx, args: &Args, env: &Env) -> Result<Outcome> {
     let mut next = loaded.state.clone();
     if !aborted {
         apply_facts(&mut next, &c, env.now);
+    }
+    if tried {
+        track_signin(&mut next, &c, env.now);
+    }
+    // A manual run uses up the events of the baseline; the push job must still hear of them.
+    let queue = !args.push && !args.no_update && !ctx.config.alert.webhook_file.trim().is_empty();
+    if queue {
+        push::queue_events(&mut next, &c.findings, env.now);
     }
     let push = match sender {
         Some(s) => push_changes(
@@ -330,17 +344,28 @@ fn collect(
     }
 
     let since = match (since_arg, baseline) {
-        (Some(SinceArg::At(t)), _) => signins::Since::At(t.clone()),
-        (Some(SinceArg::Ago(s)), _) => match nas_now {
-            Some(n) => signins::Since::At(clock::format_nas_time(n - s)),
-            None => signins::Since::Unknown(
-                "the NAS clock is unknown, so --since cannot be placed".into(),
-            ),
-        },
-        (None, Some(b)) => match &b.nas_time {
-            Some(t) => signins::Since::At(t.clone()),
-            None => signins::Since::Unknown("the last run did not read the NAS clock".into()),
-        },
+        (Some(arg), _) => {
+            let given = match arg {
+                SinceArg::At(t) => Some(t.clone()),
+                SinceArg::Ago(s) => nas_now.map(|n| clock::format_nas_time(n - s)),
+            };
+            // Never later than the baseline, or the sign-ins between the two would be lost
+            // when this run moves the baseline.
+            let last = baseline.and_then(|b| b.nas_time.clone());
+            match (given, last) {
+                (Some(g), Some(l)) => signins::Since::At(g.min(l)),
+                (Some(g), None) => signins::Since::At(g),
+                (None, _) => signins::Since::Unknown(
+                    "the NAS clock is unknown, so --since cannot be placed".into(),
+                ),
+            }
+        }
+        // No clock time was ever stored (the first run could not read the log): that is a
+        // first run for the sign-ins, or it would never be anything else.
+        (None, Some(b)) => b
+            .nas_time
+            .clone()
+            .map_or(signins::Since::Never, signins::Since::At),
         (None, None) => signins::Since::Never,
     };
     let scan = signins::scan(&signins::Input {
@@ -369,6 +394,55 @@ fn collect(
     seen.drain(..excess);
     c.seen = seen;
     c
+}
+
+/// While sign-ins are refused, unattended runs wait instead of trying again and again: every
+/// attempt with a wrong password counts against DSM's auto block. A run in a terminal tries.
+fn paused_run(ctx: &Ctx, state: &State, now: i64) -> Option<Collected> {
+    let (at, last) = (state.signin_retry_at?, state.signin_last.as_ref()?);
+    if !ctx.no_input || now >= at {
+        return None;
+    }
+    let message = format!(
+        "{} Not trying again until {} UTC; run nasctl in a terminal to try now.",
+        last.message,
+        clock::rfc3339(at)
+    );
+    let mut f = Finding::condition(
+        "access",
+        Level::Critical,
+        &last.code,
+        &ctx.config.nas.name,
+        message,
+    );
+    f.unreadable = true;
+    Some(Collected {
+        findings: vec![f],
+        aborted: Some(last.exit),
+        ..Collected::default()
+    })
+}
+
+/// Counts refused sign-ins (exit 4 and 5) and sets the pause; a sign-in that worked resets it.
+/// Other failures (unreachable, certificate) say nothing about the password.
+fn track_signin(next: &mut State, c: &Collected, now: i64) {
+    match c.aborted {
+        Some(exit @ (4 | 5)) => {
+            next.signin_failures = next.signin_failures.saturating_add(1);
+            next.signin_retry_at = Some(now + signin_pause(next.signin_failures));
+            next.signin_last = c.findings.first().map(|f| LastFailure {
+                code: f.code.clone(),
+                exit,
+                message: f.message.clone(),
+            });
+        }
+        Some(_) => {}
+        None => {
+            next.signin_failures = 0;
+            next.signin_retry_at = None;
+            next.signin_last = None;
+        }
+    }
 }
 
 /// Moves the baseline to what this run saw. What could not be read keeps its old value.

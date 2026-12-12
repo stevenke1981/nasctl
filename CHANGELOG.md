@@ -5,6 +5,18 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed (review)
+
+- `alert`: a first run that could not read the sign-in log no longer disables outside
+  sign-in events for good; a log without any recognisable sign-in is unreadable and keeps the
+  baseline; `--since` never starts later than the last run; a run without `--push` queues its
+  events for the push job; a log over 20 000 entries is reported once and the baseline goes
+  on; refused sign-ins pause unattended runs (10 minutes, doubling, at most 6 hours);
+  `--no-update` no longer renames a corrupt baseline; `health` and `alert` judge the UPS
+  state alike (`OL CHRG` is fine).
+- `mcp`: a time limit of 5 minutes per call, `ransom_scan` limited to 1 minute per search,
+  and a second scrub of secrets and control characters in results.
+
 ### Added
 
 - `nasctl alert`: one pass over firewall, DSM version and advisories, updates, disks, pools,

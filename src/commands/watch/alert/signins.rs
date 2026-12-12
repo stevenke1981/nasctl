@@ -91,17 +91,31 @@ pub fn scan(i: &Input) -> Scan {
             return out;
         }
     };
-    // `connections` stops at `LIMIT` without saying so: a full answer that still reaches back
-    // to the start may have more behind it.
-    if entries.len() as u64 >= LIMIT && entries.last().is_some_and(|e| e.time >= fetch_since) {
+    // Entries that are all something else: another wording or language. Nothing can be
+    // said about the sign-ins, and the baseline must not move over them.
+    if !entries.is_empty() && entries.iter().all(|e| e.sign_in.is_none()) {
         out.covered = false;
-        out.findings.push(Finding::unreadable(
+        out.findings.push(unread(&format!(
+            "the log has {} entries and none reads as a sign-in (another wording or language?)",
+            entries.len()
+        )));
+        return out;
+    }
+    // `connections` stops at `LIMIT` without saying so. If the entries reach back to the start
+    // of the period, older ones may be missing: say so once, then go on from here.
+    let reaches_back = event_since
+        .as_ref()
+        .zip(entries.last())
+        .is_some_and(|(since, oldest)| oldest.time >= *since);
+    if entries.len() as u64 >= LIMIT && reaches_back {
+        out.findings.push(Finding::event(
             GROUP,
-            "signin_log",
+            Level::Warning,
+            "signin_log_truncated",
             "sign-in log",
-            "the sign-in log",
             format!(
-                "it has more than {LIMIT} entries since {fetch_since}; the oldest are not counted"
+                "the sign-in log has more than {LIMIT} entries since the last run; the oldest \
+                 were not checked for sign-ins from outside the expected networks"
             ),
         ));
     }
