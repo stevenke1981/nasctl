@@ -112,7 +112,7 @@ fn nothing_is_written_without_confirmation_or_in_a_dry_run() {
     c.yes = true;
     let o = run(&c.read_only(), &args, &open).unwrap();
     assert_eq!(o.exit, 1);
-    assert_eq!(o.data["plan"].as_array().unwrap().len(), 11);
+    assert_eq!(o.data["plan"].as_array().unwrap().len(), 12);
     assert!(nas.dsm.writes().is_empty());
     assert!(
         o.text
@@ -185,14 +185,8 @@ fn encrypted_files_keep_old_snapshots_safe() {
 #[test]
 fn an_incomplete_search_is_no_evidence() {
     const SEARCH: &str = "SYNO.FileStation.Search";
-    let cases: [fn(&mut FakeNas); 4] = [
+    let cases: [fn(&mut FakeNas); 3] = [
         |n| n.dsm = n.dsm.clone().fails(SEARCH, "start", 400),
-        |n| {
-            n.dsm = n
-                .dsm
-                .clone()
-                .on(SEARCH, "list", json!({"files": [], "total": 0}))
-        },
         |n| {
             n.dsm = n
                 .dsm
@@ -208,10 +202,6 @@ fn an_incomplete_search_is_no_evidence() {
         },
     ];
     for (i, broken) in cases.into_iter().enumerate() {
-        if i == 1 {
-            // Waits for the time limit, which is real time; covered by ransom_scan's tests.
-            continue;
-        }
         let mut nas = FakeNas::weak(&[]);
         broken(&mut nas);
         let o = run(&ctx(&nas), &snapshot_args(false), &open).unwrap();

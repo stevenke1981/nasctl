@@ -284,9 +284,14 @@ fn the_signal_script_works() {
              BOOT=$(hex \"$(cat /proc/sys/kernel/random/boot_id)\")\n{SIGNAL}{act}end\n"
         )
     };
-    // Process 1, the shell itself, a wrong start time and a missing process.
+    // Process 1, the shell itself, a wrong start time, a wrong program, then the right process
+    // twice (frozen already), the way back, and a process that does not exist.
     let act = "act 1 1 2f\npstat $$; act $$ $START \"$(hex \"$(exe_of $$)\")\"\n\
-               sleep 20 & p=$!; pstat $p; act $p 1 2f; act $p $START 2f; kill $p\nact 999999 1 2f\n";
+               sleep 60 & p=$!; sleep 1; pstat $p; t=$START; x=$(hex \"$(exe_of $p)\")\n\
+               act $p 1 \"$x\"; act $p $t 2f; act $p $t \"$x\"; act $p $t \"$x\"\n\
+               pstat $p; row state \"$STATE\"\n\
+               SIG=CONT; GOAL=continued; act $p $t \"$x\"; pstat $p; row state \"$STATE\"\n\
+               kill $p; act 999999 1 2f\n";
     let Some(out) = sh(&script("STOP", "frozen", act)) else {
         return;
     };
@@ -298,9 +303,17 @@ fn the_signal_script_works() {
         .iter()
         .map(|r| r[1].text.clone())
         .collect();
-    assert_eq!(
-        results,
-        ["refused", "refused", "gone", "changed", "gone"],
-        "{out}"
-    );
+    let expected = [
+        "refused",
+        "refused",
+        "gone",
+        "changed",
+        "frozen",
+        "frozen",
+        "T",
+        "continued",
+        "S",
+        "gone",
+    ];
+    assert_eq!(results, expected, "{out}");
 }

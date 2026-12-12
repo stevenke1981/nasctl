@@ -98,7 +98,11 @@ fn every_unreadable_part_is_skipped_with_a_reason() {
         assert!(i.found.contains("105"), "{i:?}");
         // The rest of the report is still there.
         assert!(items.iter().filter(|i| i.status == Status::Pass).count() > 5);
-        // An empty answer is not good news either.
+        // An empty answer is not good news either. (Without an active lock it does not matter
+        // whether the model supports one.)
+        if method == "info" && api.ends_with("Retention") {
+            continue;
+        }
         let mut nas = FakeNas::healthy();
         nas.dsm = nas.dsm.on(api, method, Value::Null);
         assert_ne!(

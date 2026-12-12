@@ -202,7 +202,11 @@ fn answer(s: &mut Value, c: &Call) -> Answer {
             }
             Some(Ok(Value::Null))
         }
-        ("Core.SyslogClient.Log", "list") => Some(Ok(json!({"items": s["log"]}))),
+        ("Core.SyslogClient.Log", "list") => {
+            let all = s["log"].as_array()?;
+            let from = c.params["start"].as_u64()? as usize;
+            Some(Ok(json!({"items": all.get(from..), "total": all.len()})))
+        }
         ("Core.Share.Snapshot", "get_schedule") => ok(&s["shares"][&name]["schedule"]),
         ("Core.Share.Snapshot", "set_schedule") => store(
             &mut s["shares"][&name]["schedule"],

@@ -84,10 +84,11 @@ pub fn updates(dsm: &dyn Dsm) -> Item {
     }
 }
 
-pub fn packages(dsm: &dyn Dsm, version: Option<&DsmVersion>) -> Vec<Item> {
+pub fn packages(dsm: &dyn Dsm, version: &Result<DsmVersion>) -> Vec<Item> {
     const ID: &str = "packages";
-    let Some(version) = version else {
-        return vec![Item::skip(ID, "the DSM version is not known")];
+    let version = match version {
+        Ok(v) => v,
+        Err(e) => return vec![Item::skip(ID, format!("the DSM version is not known: {e}"))],
     };
     let installed = match state::packages(dsm) {
         Ok(p) => p,

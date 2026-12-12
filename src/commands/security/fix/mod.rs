@@ -64,7 +64,7 @@ pub fn run(ctx: &Ctx, args: &Args, connect: Connect) -> Result<Outcome> {
     });
     if args.dry_run || plan.steps.is_empty() {
         let text = format!("{}{notice}{shown}", audit::render(&before) + "\n");
-        let attention = has_fail(&before) || traces.is_some();
+        let attention = has_fail(&before) || traces.is_some() || !plan.refused.is_empty();
         return Ok(Outcome::new(data, text).with_exit(attention.into()));
     }
     eprintln!("{notice}{shown}");
@@ -103,7 +103,7 @@ pub fn run(ctx: &Ctx, args: &Args, connect: Connect) -> Result<Outcome> {
         }
     };
     data["results"] = json!(results);
-    let failed = results.iter().any(|r| !r.ok);
+    let failed = results.iter().any(|r| !r.ok) || !plan.refused.is_empty();
     Ok(Outcome::new(data, text).with_exit((failed || remains || traces.is_some()).into()))
 }
 

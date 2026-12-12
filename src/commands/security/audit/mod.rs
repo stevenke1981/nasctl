@@ -104,7 +104,7 @@ pub fn run(ctx: &Ctx, options: &Options, connect: Connect) -> Result<Vec<Item>> 
     let own = state::own_addresses(dsm).map_err(|e| e.to_string());
     let users = state::users(dsm);
     let mut items = vec![settings::dsm(&version), settings::updates(dsm)];
-    items.extend(settings::packages(dsm, version.as_ref().ok()));
+    items.extend(settings::packages(dsm, &version));
     items.push(network::firewall(dsm, &own));
     items.extend(network::remote_access(dsm));
     items.extend(network::log(

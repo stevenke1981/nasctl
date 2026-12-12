@@ -49,8 +49,9 @@ fn load_at(dsm: &dyn Dsm, shares: &[String], now: Timestamp) -> Result<Vec<Share
     // Without Snapshot Replication there is no lock at all. Any other error leaves the lock
     // unknown, and then no share may look healthy.
     let lock = match dsm.call(&Call::read(RETENTION, "info").version(1)) {
-        Ok(v) => Ok(Some(mentions_worm(&v["adv_features"]))),
-        Err(e) if e.is_unsupported() => Ok(None),
+        Ok(v) if v["adv_features"].is_null() => Ok(Lock::Unknown),
+        Ok(v) => Ok(Lock::Supported(mentions_worm(&v["adv_features"]))),
+        Err(e) if e.is_unsupported() => Ok(Lock::NoPackage),
         Err(e) => Err(e.to_string()),
     };
     let mut out = Vec::new();
@@ -87,6 +88,14 @@ fn load_at(dsm: &dyn Dsm, shares: &[String], now: Timestamp) -> Result<Vec<Share
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Lock {
+    NoPackage,
+    Supported(bool),
+    /// Judging an active lock as unsupported would get a good lock removed.
+    Unknown,
+}
+
 fn mentions_worm(v: &Value) -> bool {
     match v {
         Value::String(s) => s.contains("worm"),
@@ -98,7 +107,7 @@ fn mentions_worm(v: &Value) -> bool {
     }
 }
 
-fn one(dsm: &dyn Dsm, share: &str, lock: Option<bool>, now: Timestamp) -> Result<ShareSnapshots> {
+fn one(dsm: &dyn Dsm, share: &str, lock: Lock, now: Timestamp) -> Result<ShareSnapshots> {
     let call = |method| Call::read(SNAPSHOT, method).arg("name", share);
     let schedule = dsm.call(&call("get_schedule").version(1))?;
     let taken = dsm.call(
@@ -107,8 +116,8 @@ fn one(dsm: &dyn Dsm, share: &str, lock: Option<bool>, now: Timestamp) -> Result
             .arg("additional", vec!["schedule_snapshot"]),
     )?;
     let locked = match lock {
-        None => false,
-        Some(_) => {
+        Lock::NoPackage => false,
+        Lock::Supported(_) | Lock::Unknown => {
             let v = dsm.call(
                 &Call::read(RETENTION, "get_worm_lock")
                     .version(1)
@@ -119,12 +128,17 @@ fn one(dsm: &dyn Dsm, share: &str, lock: Option<bool>, now: Timestamp) -> Result
                 .ok_or_else(|| Error::failed("DSM does not say whether the lock is on"))?
         }
     };
+    if locked && lock == Lock::Unknown {
+        return Err(Error::failed(
+            "the lock is on, but DSM does not say whether this model supports it",
+        ));
+    }
     Ok(ShareSnapshots {
         share: share.to_string(),
         schedule_enabled: schedule_enabled(&schedule)?,
         newest_scheduled_hours: newest(&taken, now)?,
         locked,
-        lock_supported: lock == Some(true),
+        lock_supported: lock == Lock::Supported(true),
         unreadable: None,
     })
 }
@@ -289,6 +303,14 @@ mod tests {
             let reason = s.unreadable.as_deref().unwrap();
             assert!(reason.contains("105"), "{method}: {reason}");
         }
+        let odd = nas().on(RETENTION, "info", json!({}));
+        assert!(load_at(&odd, &[], now()).unwrap()[0].unreadable.is_some());
+        let odd = odd.on(
+            RETENTION,
+            "get_worm_lock",
+            json!({"worm_lock_enable": false}),
+        );
+        assert!(load_at(&odd, &[], now()).unwrap()[0].unreadable.is_none());
         let odd = nas().on(SNAPSHOT, "get_schedule", json!({}));
         assert!(load_at(&odd, &[], now()).unwrap()[0].unreadable.is_some());
         let odd = nas().on(
