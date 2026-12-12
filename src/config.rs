@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// The file this came from, or where it would be.
+    #[serde(skip)]
+    pub file: PathBuf,
     pub nas: Nas,
     pub auth: Auth,
     pub tls: Tls,
@@ -222,25 +225,59 @@ pub fn parse_network(text: &str) -> Result<IpNet> {
 
 impl Config {
     pub fn parse(text: &str) -> Result<Self> {
-        toml::from_str(text).map_err(|e| Error::Usage(format!("invalid configuration: {e}")))
+        toml::from_str(text).map_err(|e| invalid(text, &e))
     }
     /// Reads `path`, `$NASCTL_CONFIG` or the default file. Only the default one may be missing.
     pub fn load(path: Option<&Path>) -> Result<Self> {
+        Self::read(path, false)
+    }
+    /// For the commands that create the file: it may be missing wherever it is.
+    pub fn load_or_new(path: Option<&Path>) -> Result<Self> {
+        Self::read(path, true)
+    }
+    fn read(path: Option<&Path>, may_be_missing: bool) -> Result<Self> {
         let explicit = path
             .map(Path::to_path_buf)
             .or_else(|| std::env::var_os("NASCTL_CONFIG").map(PathBuf::from));
-        let file = match &explicit {
-            Some(p) => p.clone(),
+        let may_be_missing = may_be_missing || explicit.is_none();
+        let file = match explicit {
+            Some(p) => p,
             None => default_file()?,
         };
-        match std::fs::read_to_string(&file) {
-            Ok(text) => Self::parse(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && explicit.is_none() => {
-                Ok(Self::default())
+        let mut config = match std::fs::read_to_string(&file) {
+            Ok(text) => Self::parse(&text).map_err(|e| match e {
+                Error::Usage(why) => Error::Usage(format!("{}: {why}", file.display())),
+                e => e,
+            })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && may_be_missing => Self::default(),
+            Err(e) => {
+                return Err(Error::Usage(format!("cannot read {}: {e}", file.display())));
             }
-            Err(e) => Err(Error::Usage(format!("cannot read {}: {e}", file.display()))),
-        }
+        };
+        config.file = file;
+        Ok(config)
     }
+}
+
+/// Names the line, but shows neither it nor a value: somebody may have written a password there.
+fn invalid(text: &str, e: &toml::de::Error) -> Error {
+    let line = e
+        .span()
+        .and_then(|s| text.get(..s.start))
+        .map(|before| format!("line {}: ", before.matches('\n').count() + 1))
+        .unwrap_or_default();
+    let message = e.message();
+    let shown = match (message.find('"'), message.rfind('"')) {
+        (Some(a), Some(b)) if a < b => format!("{}...{}", &message[..=a], &message[b..]),
+        _ => match message.strip_prefix("unknown variant `") {
+            Some(rest) => {
+                let expected = rest.split_once('`').map_or("", |(_, e)| e);
+                format!("unknown value{expected}")
+            }
+            None => message.to_string(),
+        },
+    };
+    Error::Usage(format!("invalid configuration: {line}{shown}"))
 }
 
 fn dirs() -> Result<directories::ProjectDirs> {
@@ -307,5 +344,30 @@ mod tests {
         let e = Config::parse("[nas]\norigin = 'https://192.0.2.1:5001'").unwrap_err();
         assert_eq!(e.exit_code(), 2);
         assert!(e.to_string().contains("origin"), "{e}");
+    }
+
+    #[test]
+    fn a_misplaced_password_is_not_shown() {
+        for bad in [
+            "[auth]\npassword = 'hunter2'",
+            "[auth]\npassword_command = 'hunter2'",
+            "[auth]\nsource = 'hunter2'",
+            "[auth]\nusername = hunter2",
+        ] {
+            let e = Config::parse(bad).unwrap_err().to_string();
+            assert!(!e.contains("hunter2"), "{e}");
+            assert!(e.contains("line 2"), "{e}");
+        }
+    }
+
+    #[test]
+    fn only_setup_may_name_a_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("new.toml");
+        assert_eq!(Config::load(Some(&file)).unwrap_err().exit_code(), 2);
+        assert_eq!(Config::load_or_new(Some(&file)).unwrap().file, file);
+        std::fs::write(&file, "[nas]\nname = 1").unwrap();
+        let e = Config::load_or_new(Some(&file)).unwrap_err().to_string();
+        assert!(e.contains("new.toml") && e.contains("line 2"), "{e}");
     }
 }

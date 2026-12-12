@@ -1,6 +1,12 @@
 //! The DSM Web API as the commands see it.
 
 pub mod http;
+pub mod link;
+pub mod origin;
+pub mod signin;
+pub mod state;
+pub mod tls;
+pub mod wire;
 
 use crate::error::{Error, Result};
 use crate::secret::Secret;
