@@ -9,6 +9,7 @@ pub mod config;
 pub mod context;
 pub mod dsm;
 pub mod error;
+pub mod files;
 pub mod model;
 pub mod outcome;
 pub mod root;
