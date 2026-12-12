@@ -122,7 +122,8 @@ fn each_failure_is_shown_at_its_step_and_stops_the_rest() {
         expected: "AA".into(),
         actual: "BB".into(),
     };
-    let cases: [(fn() -> Error, [&str; 3]); 4] = [
+    type Case = (fn() -> Error, [&'static str; 3]);
+    let cases: [Case; 4] = [
         (
             || Error::Unreachable("off".into()),
             ["fail", "skip", "skip"],

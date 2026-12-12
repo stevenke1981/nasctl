@@ -19,10 +19,11 @@ pub struct Dsm {
     /// Answers every sign-in with this code.
     pub login_error: Option<i64>,
     /// Answers an API call after the session was checked; `None`: error 103.
-    pub api: Box<dyn FnMut(&Request) -> Option<Reply> + Send>,
+    pub api: Api,
     counter: usize,
 }
 
+pub type Api = Box<dyn FnMut(&Request) -> Option<Reply> + Send>;
 pub type SharedDsm = Arc<Mutex<Dsm>>;
 
 pub fn ok(data: Value) -> Reply {
