@@ -71,7 +71,11 @@ fn problems_are_named_and_one_does_not_hide_the_others() {
 #[test]
 fn missing_fields_are_not_shown_as_good() {
     let dsm = healthy()
-        .on("SYNO.Core.User", "list", json!({"users": [{"name": "ops"}]}))
+        .on(
+            "SYNO.Core.User",
+            "list",
+            json!({"users": [{"name": "ops"}]}),
+        )
         .on("SYNO.Core.Group.Member", "list", json!(null))
         .on("SYNO.Core.Region.NTP", "get", json!({}));
     let o = diagnose(&ctx(&dsm));
@@ -119,7 +123,10 @@ fn each_failure_is_shown_at_its_step_and_stops_the_rest() {
         actual: "BB".into(),
     };
     let cases: [(fn() -> Error, [&str; 3]); 4] = [
-        (|| Error::Unreachable("off".into()), ["fail", "skip", "skip"]),
+        (
+            || Error::Unreachable("off".into()),
+            ["fail", "skip", "skip"],
+        ),
         (changed, ["pass", "fail", "skip"]),
         (|| Error::SignIn("wrong".into()), ["pass", "pass", "fail"]),
         (|| Error::AutoBlocked, ["pass", "pass", "fail"]),

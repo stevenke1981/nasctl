@@ -129,7 +129,10 @@ pub fn run_with(ctx: &Ctx, args: &Args, around: &Surroundings) -> Result<Outcome
         safe(&file)
     );
     if let Some(b) = &backup {
-        text += &format!("The previous file, with its comments, is now {}.\n", safe(b));
+        text += &format!(
+            "The previous file, with its comments, is now {}.\n",
+            safe(b)
+        );
     }
     if config.nas.origins.len() > 1 {
         text += "Only this address was used; the certificates of the others are stored when they \
@@ -177,12 +180,7 @@ fn report_missing(config: &Config, args: &Args, around: &Surroundings) -> Result
 }
 
 /// The password to store: from the environment, the terminal, or the one already stored.
-fn new_password(
-    ctx: &Ctx,
-    around: &Surroundings,
-    config: &Config,
-    account: &str,
-) -> Result<Found> {
+fn new_password(ctx: &Ctx, around: &Surroundings, config: &Config, account: &str) -> Result<Found> {
     let found = |value: Secret, source| Found { value, source };
     if let Some(p) = &around.environment.password {
         return Ok(found(p.clone(), "environment"));
@@ -255,6 +253,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_password_command_takes_the_rest_of_the_line() {
+        use crate::commands::Command;
+        use clap::Parser;
+        let parse = |line: &str| crate::cli::Cli::try_parse_from(line.split(' '));
+        let line = "nasctl setup --origin https://a https://b --username ops \
+                    --password-command op read -n --account x";
+        match parse(line).unwrap().command {
+            Command::Setup(a) => {
+                assert_eq!(a.origin, ["https://a", "https://b"]);
+                let expected = ["op", "read", "-n", "--account", "x"];
+                assert_eq!(a.password_command, expected);
+            }
+            c => panic!("{c:?}"),
+        }
+        assert!(parse("nasctl setup --keyring --env").is_err());
+    }
+
+    #[test]
     fn stage_folders() {
         assert_eq!(stage_dir("/docker/.nasctl/").unwrap(), "/docker/.nasctl");
         for bad in ["", "/", "docker", "/docker/../etc", "/docker//x", "/a\nb"] {
@@ -281,6 +297,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(backup).unwrap(), before);
         assert_eq!(Config::load(Some(&file)).unwrap(), config);
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("snapshots"), "defaults are not written: {text}");
+        assert!(
+            !text.contains("snapshots"),
+            "defaults are not written: {text}"
+        );
     }
 }

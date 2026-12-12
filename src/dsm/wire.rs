@@ -233,7 +233,10 @@ mod tests {
     fn values_follow_the_request_format() {
         let shown = |json, v: Value| api(json).encode(&v);
         assert_eq!(shown(true, json!("a")).unwrap(), "\"a\"");
-        assert_eq!(shown(true, json!("{\"a\":1}")).unwrap(), "\"{\\\"a\\\":1}\"");
+        assert_eq!(
+            shown(true, json!("{\"a\":1}")).unwrap(),
+            "\"{\\\"a\\\":1}\""
+        );
         assert_eq!(shown(true, json!(null)).unwrap(), "null");
         assert_eq!(shown(false, json!("a")).unwrap(), "a");
         assert_eq!(shown(false, json!(["a", 1])).unwrap(), "[\"a\",1]");
@@ -252,15 +255,24 @@ mod tests {
 
     #[test]
     fn forms_are_escaped() {
-        assert_eq!(form(&[("a b", "1&2=3+硬"), ("c", "")]), "a%20b=1%262%3D3%2B%E7%A1%AC&c=");
+        assert_eq!(
+            form(&[("a b", "1&2=3+硬"), ("c", "")]),
+            "a%20b=1%262%3D3%2B%E7%A1%AC&c="
+        );
     }
 
     #[test]
     fn answers() {
         let read = |status, body: &str| envelope_up_to(60, "A", "m", status, body.as_bytes());
-        assert_eq!(read(200, r#"{"success":true,"data":[1]}"#).unwrap(), json!([1]));
+        assert_eq!(
+            read(200, r#"{"success":true,"data":[1]}"#).unwrap(),
+            json!([1])
+        );
         assert_eq!(read(200, r#"{"success":true}"#).unwrap(), Value::Null);
-        let e = read(200, r#"{"error":{"code":105,"errors":{"a":1}},"success":false}"#);
+        let e = read(
+            200,
+            r#"{"error":{"code":105,"errors":{"a":1}},"success":false}"#,
+        );
         match e.unwrap_err() {
             Error::Dsm { code, details, .. } => {
                 assert_eq!((code, details), (105, json!({"a": 1})));
@@ -305,6 +317,9 @@ mod tests {
             let (r, out) = run(attachment, body);
             assert_eq!((r.unwrap(), out.as_str()), (body.len() as u64, body));
         }
-        assert!(!may_be_failure(br#"{"event"#), "a stream must not be held back");
+        assert!(
+            !may_be_failure(br#"{"event"#),
+            "a stream must not be held back"
+        );
     }
 }

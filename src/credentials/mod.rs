@@ -148,7 +148,10 @@ fn need_password(message: &str) -> Error {
 }
 
 pub fn prompt_password(account: &str) -> Result<Secret> {
-    ask_secret(&format!("DSM password for {}: ", crate::outcome::safe(account)), "password")
+    ask_secret(
+        &format!("DSM password for {}: ", crate::outcome::safe(account)),
+        "password",
+    )
 }
 
 fn ask_secret(question: &str, what: &str) -> Result<Secret> {

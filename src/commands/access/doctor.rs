@@ -181,7 +181,12 @@ fn connection(ctx: &Ctx, checks: &mut Vec<Check>) -> Option<SessionInfo> {
 }
 
 /// The checks that need a session.
-const SIGNED_IN: [&str; 4] = ["administrator", "dsm version", "2-step verification", "clock"];
+const SIGNED_IN: [&str; 4] = [
+    "administrator",
+    "dsm version",
+    "2-step verification",
+    "clock",
+];
 
 fn signed_in(ctx: &Ctx, info: &SessionInfo, checks: &mut Vec<Check>) {
     let dsm = &*ctx.dsm;
@@ -265,7 +270,11 @@ fn judge_version(
         }
         State::Unknown => {
             let detail = format!("{version}: not known whether the security advisories apply");
-            return finding(Warn, detail, "check for a newer nasctl or read the advisories");
+            return finding(
+                Warn,
+                detail,
+                "check for a newer nasctl or read the advisories",
+            );
         }
         State::Patched | State::NotAffected => {}
     }

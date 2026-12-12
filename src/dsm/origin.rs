@@ -81,9 +81,15 @@ mod tests {
     #[test]
     fn one_spelling_per_address() {
         let shown = |s: &str| Origin::parse(s).unwrap().to_string();
-        assert_eq!(shown("HTTPS://Nas.Example:5001/"), "https://nas.example:5001");
+        assert_eq!(
+            shown("HTTPS://Nas.Example:5001/"),
+            "https://nas.example:5001"
+        );
         assert_eq!(shown("https://nas.example:443"), "https://nas.example");
-        assert_eq!(shown(" http://[2001:DB8::1]:5000"), "http://[2001:db8::1]:5000");
+        assert_eq!(
+            shown(" http://[2001:DB8::1]:5000"),
+            "http://[2001:db8::1]:5000"
+        );
         let v6 = Origin::parse("https://[2001:db8::1]:5001").unwrap();
         assert_eq!(v6.host(), "2001:db8::1");
     }
@@ -113,7 +119,15 @@ mod tests {
             "https://nas.example:5001/webapi/entry.cgi"
         );
         assert!(o.webapi("AudioStation/info.cgi").is_ok());
-        for bad in ["", "/x", "../x", "a/../../x", "x?y", "http://evil", "%2e%2e/x"] {
+        for bad in [
+            "",
+            "/x",
+            "../x",
+            "a/../../x",
+            "x?y",
+            "http://evil",
+            "%2e%2e/x",
+        ] {
             assert!(o.webapi(bad).is_err(), "{bad}");
         }
     }

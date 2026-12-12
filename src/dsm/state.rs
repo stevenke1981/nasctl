@@ -113,7 +113,11 @@ impl StateDir {
 
     /// Device tokens are kept per account and address, so that one NAS never gets another's.
     pub fn device(&self, origin: &str, account: &str) -> Option<Secret> {
-        let id = self.devices().get(&device_key(origin, account))?.as_str()?.to_string();
+        let id = self
+            .devices()
+            .get(&device_key(origin, account))?
+            .as_str()?
+            .to_string();
         Some(Secret::new(id))
     }
     pub fn save_device(&self, origin: &str, account: &str, id: &Secret) -> Result<()> {
@@ -146,7 +150,10 @@ fn remove(path: &Path) -> Result<bool> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(Error::failed(format!("cannot delete {}: {e}", path.display()))),
+        Err(e) => Err(Error::failed(format!(
+            "cannot delete {}: {e}",
+            path.display()
+        ))),
     }
 }
 
@@ -197,7 +204,11 @@ mod tests {
         let state = StateDir::new(dir.path().join("new"));
         assert!(state.pins().unwrap().is_empty());
         assert_eq!(state.add_pin(NAS, "AA".into()).unwrap(), "AA");
-        assert_eq!(state.add_pin(NAS, "BB".into()).unwrap(), "AA", "never replaced");
+        assert_eq!(
+            state.add_pin(NAS, "BB".into()).unwrap(),
+            "AA",
+            "never replaced"
+        );
         assert!(!state.remove_pin("https://192.0.2.11:5001").unwrap());
         assert!(state.remove_pin(NAS).unwrap());
         assert!(state.pins().unwrap().is_empty());
@@ -237,7 +248,9 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(dir.path().join(DEVICES)).unwrap().permissions();
+            let mode = fs::metadata(dir.path().join(DEVICES))
+                .unwrap()
+                .permissions();
             assert_eq!(mode.mode() & 0o777, 0o600);
         }
     }

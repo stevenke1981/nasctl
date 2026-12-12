@@ -120,9 +120,17 @@ mod tests {
         let dsm = FakeDsm::new();
         for method in ["set", "delete", "listen_and_delete", "get_and_set", "apply"] {
             let e = run(&dsm.ctx(), &args(method, &[], false)).unwrap_err();
-            assert!(e.exit_code() == 2 && e.to_string().contains("--write"), "{method}");
+            assert!(
+                e.exit_code() == 2 && e.to_string().contains("--write"),
+                "{method}"
+            );
         }
-        for params in [&["hunter2"][..], &["=hunter2"], &["a=1", "a=hunter2"], &["_sid=x"]] {
+        for params in [
+            &["hunter2"][..],
+            &["=hunter2"],
+            &["a=1", "a=hunter2"],
+            &["_sid=x"],
+        ] {
             let e = run(&dsm.ctx(), &args("get", params, false)).unwrap_err();
             assert!(e.exit_code() == 2 && !e.to_string().contains("hunter2"));
         }
@@ -134,7 +142,16 @@ mod tests {
 
     #[test]
     fn reading_methods() {
-        for m in ["get", "list", "list_all", "info", "load_info", "status", "getinfo", "check"] {
+        for m in [
+            "get",
+            "list",
+            "list_all",
+            "info",
+            "load_info",
+            "status",
+            "getinfo",
+            "check",
+        ] {
             assert!(only_reads(m), "{m}");
         }
     }

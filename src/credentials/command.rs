@@ -89,7 +89,11 @@ mod tests {
         } else {
             ["sh", "-c"]
         };
-        shell.iter().map(|s| s.to_string()).chain([script.to_string()]).collect()
+        shell
+            .iter()
+            .map(|s| s.to_string())
+            .chain([script.to_string()])
+            .collect()
     }
 
     #[test]
@@ -107,12 +111,18 @@ mod tests {
     fn failures_name_the_program_but_neither_arguments_nor_output() {
         let run = |c: &[String]| first_line(c, "auth.password_command", false).unwrap_err();
         let e = run(&shell("echo hunter2&& exit 3")).to_string();
-        assert!(e.contains("auth.password_command") && e.contains('3'), "{e}");
+        assert!(
+            e.contains("auth.password_command") && e.contains('3'),
+            "{e}"
+        );
         assert!(!e.contains("hunter2"), "{e}");
         let e = run(&shell("exit 0")).to_string();
         assert!(e.contains("empty"), "{e}");
         let e = run(&["nasctl-no-such-program".into(), "hunter2".into()]).to_string();
-        assert!(e.contains("nasctl-no-such-program") && !e.contains("hunter2"), "{e}");
+        assert!(
+            e.contains("nasctl-no-such-program") && !e.contains("hunter2"),
+            "{e}"
+        );
         assert_eq!(run(&[]).exit_code(), 2);
     }
 

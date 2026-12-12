@@ -20,7 +20,9 @@ pub fn run_with(ctx: &Ctx, args: &Args, around: &Surroundings) -> Result<Outcome
     if let Some(text) = &args.reset {
         let origin = Origin::parse(text)?.to_string();
         if !around.state.remove_pin(&origin)? {
-            return Err(Error::failed(format!("no certificate of {origin} is stored")));
+            return Err(Error::failed(format!(
+                "no certificate of {origin} is stored"
+            )));
         }
         let text = format!(
             "Forgot the certificate of {origin}. Connect next from a network you trust, and \
@@ -38,7 +40,11 @@ pub fn run_with(ctx: &Ctx, args: &Args, around: &Surroundings) -> Result<Outcome
     } else {
         let mut rows = vec![["ADDRESS", "SINCE", "SHA-256"].map(String::from).to_vec()];
         for (origin, pin) in &pins {
-            rows.push(vec![origin.clone(), pin.first_seen.clone(), pin.sha256.clone()]);
+            rows.push(vec![
+                origin.clone(),
+                pin.first_seen.clone(),
+                pin.sha256.clone(),
+            ]);
         }
         text += &table(&rows);
     }
@@ -65,7 +71,9 @@ mod tests {
         let list = || run_with(&ctx, &Args::default(), &around).unwrap().text;
         assert!(list().contains("No certificate"));
         let state = &around.state;
-        state.add_pin("https://192.0.2.10:5001", "AA:BB".into()).unwrap();
+        state
+            .add_pin("https://192.0.2.10:5001", "AA:BB".into())
+            .unwrap();
         assert!(list().contains("AA:BB"));
         let reset = |origin: &str| {
             let reset = Some(origin.to_string());

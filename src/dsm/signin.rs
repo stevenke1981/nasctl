@@ -103,7 +103,9 @@ pub fn sign_in(link: &Link, r: &Request) -> Result<Answer, Failure> {
         sid: Secret::new(sid),
         token: Secret::new(secret("synotoken").unwrap_or_default()),
         // `did` up to version 6, `device_id` from version 7 on.
-        device_id: secret("did").or_else(|| secret("device_id")).map(Secret::new),
+        device_id: secret("did")
+            .or_else(|| secret("device_id"))
+            .map(Secret::new),
     })
 }
 

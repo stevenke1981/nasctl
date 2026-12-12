@@ -44,14 +44,21 @@ pub fn run(ctx: &Ctx, args: &Args) -> Result<Outcome> {
                 text += &format!("The previous file is now {}.\n", safe(b));
             }
             text += "Fill in nas.origins and auth.username, or run `nasctl setup`.\n";
-            Ok(Outcome::new(json!({ "file": shown, "backup": backup }), text))
+            Ok(Outcome::new(
+                json!({ "file": shown, "backup": backup }),
+                text,
+            ))
         }
         Action::Show => {
             let config = masked(&ctx.config);
             let exists = file.is_file();
             let text = toml::to_string_pretty(&config)
                 .map_err(|e| Error::failed(format!("cannot show the configuration: {e}")))?;
-            let note = if exists { "" } else { " (missing; these are the defaults)" };
+            let note = if exists {
+                ""
+            } else {
+                " (missing; these are the defaults)"
+            };
             let text = format!("# {}{note}\n{text}", safe(&shown));
             Ok(Outcome::new(
                 json!({ "file": shown, "exists": exists, "config": config }),
@@ -68,7 +75,10 @@ pub fn run(ctx: &Ctx, args: &Args) -> Result<Outcome> {
 /// Arguments of commands can be secret, or say where one is.
 fn masked(config: &Config) -> Config {
     let mut config = config.clone();
-    for command in [&mut config.auth.password_command, &mut config.auth.otp_command] {
+    for command in [
+        &mut config.auth.password_command,
+        &mut config.auth.otp_command,
+    ] {
         if command.len() > 1 {
             command.truncate(1);
             command.push("***".into());
@@ -125,7 +135,14 @@ mod tests {
         let mut ctx = FakeDsm::new().ctx();
         ctx.config.file = dir.path().join("sub").join("config.toml");
         let file = ctx.config.file.clone();
-        let init = |force| run(&ctx, &Args { action: Action::Init { force } });
+        let init = |force| {
+            run(
+                &ctx,
+                &Args {
+                    action: Action::Init { force },
+                },
+            )
+        };
         init(false).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), TEMPLATE);
         std::fs::write(&file, "# mine").unwrap();
@@ -142,10 +159,19 @@ mod tests {
         let command = ["op", "read", "op://Private/NAS/password"];
         ctx.config.auth.password_command = command.map(String::from).to_vec();
         ctx.config.auth.otp_command = vec!["otp".into(), "hunter2".into()];
-        let o = run(&ctx, &Args { action: Action::Show }).unwrap();
+        let o = run(
+            &ctx,
+            &Args {
+                action: Action::Show,
+            },
+        )
+        .unwrap();
         for text in [o.text, o.data.to_string()] {
             assert!(text.contains("op") && text.contains("***"), "{text}");
-            assert!(!text.contains("op://") && !text.contains("hunter2"), "{text}");
+            assert!(
+                !text.contains("op://") && !text.contains("hunter2"),
+                "{text}"
+            );
         }
     }
 }

@@ -182,8 +182,7 @@ impl Link {
             .body(wire::form(&fields));
         let answer = self.send(&call.api, &call.method, call.effect, request)?;
         let status = answer.status().as_u16();
-        wire::envelope(&call.api, &call.method, status, answer)
-            .map_err(|e| unclear(call.effect, e))
+        wire::envelope(&call.api, &call.method, status, answer).map_err(|e| unclear(call.effect, e))
     }
 
     /// DSM reads a multipart body in order and ignores fields after the file.
@@ -223,8 +222,7 @@ impl Link {
             .multipart(form.part("file", part));
         let answer = self.send(&call.api, &call.method, call.effect, request)?;
         let status = answer.status().as_u16();
-        wire::envelope(&call.api, &call.method, status, answer)
-            .map_err(|e| unclear(call.effect, e))
+        wire::envelope(&call.api, &call.method, status, answer).map_err(|e| unclear(call.effect, e))
     }
 
     /// The timeout applies to the first byte and to each pause, not to the whole transfer.

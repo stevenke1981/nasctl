@@ -63,6 +63,9 @@ impl Session {
     fn mark(&self) {
         *self.accepted.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     }
+    fn forget_mark(&self) {
+        *self.accepted.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
     fn is_fresh(&self) -> bool {
         let accepted = self.accepted.lock().unwrap_or_else(PoisonError::into_inner);
         accepted.is_some_and(|at| at.elapsed() < FRESH)
@@ -169,7 +172,10 @@ impl HttpDsm {
     fn stored_session(&self, origin: &str) -> Result<Option<Session>> {
         let wanted = self.credentials.known_account();
         let kept = self.files()?.session().filter(|k| {
-            k.origin == origin && wanted.as_ref().is_none_or(|a| a.eq_ignore_ascii_case(&k.account))
+            k.origin == origin
+                && wanted
+                    .as_ref()
+                    .is_none_or(|a| a.eq_ignore_ascii_case(&k.account))
         });
         Ok(kept.map(|k| Session {
             origin: k.origin,
@@ -388,9 +394,7 @@ fn check_not_refused(state: &mut State) -> Result<()> {
     if let Some(why) = &state.refused {
         return Err(why.clone().into());
     }
-    state
-        .unanswered
-        .retain(|at| at.elapsed() < UNANSWERED_FOR);
+    state.unanswered.retain(|at| at.elapsed() < UNANSWERED_FOR);
     if state.unanswered.len() >= MOST_UNANSWERED {
         return Err(Error::Unreachable(
             "DSM did not answer several sign-ins; pausing for five minutes, because each may \
@@ -432,6 +436,8 @@ impl Dsm for HttpDsm {
         match &result {
             Ok(_) => session.mark(),
             Err(Error::Unreachable(_)) => self.drop_link(&link),
+            // The next upload checks the session again instead of trusting its age.
+            Err(e) if session_is_gone(e) => session.forget_mark(),
             Err(_) => {}
         }
         result
@@ -475,9 +481,7 @@ impl Dsm for HttpDsm {
             }
             // Which code means a wrong password is not documented, so every code that is not
             // about the call or the session counts as one.
-            Err(Error::Dsm { code, .. })
-                if !matches!(code, 102..=107 | 114 | 119 | 120) =>
-            {
+            Err(Error::Dsm { code, .. }) if !matches!(code, 102..=107 | 114 | 119 | 120) => {
                 let mut state = self.lock();
                 state.password = None;
                 let why = format!("the password was not confirmed (error {code})");

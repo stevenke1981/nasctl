@@ -47,16 +47,32 @@ const ECHO: &[&str] = if cfg!(windows) {
 fn the_first_source_that_is_set_up_is_used() {
     use Source::*;
     let cases = [
-        (Auto, ECHO, Ok(Some("v")), Some("e"), "from-command", "command"),
+        (
+            Auto,
+            ECHO,
+            Ok(Some("v")),
+            Some("e"),
+            "from-command",
+            "command",
+        ),
         (Auto, &[], Ok(Some("v")), Some("e"), "v", "keyring"),
         (Auto, &[], Ok(None), Some("e"), "e", "environment"),
         (Auto, &[], Err(()), Some("e"), "e", "environment"),
         (Env, ECHO, Ok(Some("v")), Some("e"), "e", "environment"),
         (Keyring, ECHO, Ok(Some("v")), Some("e"), "v", "keyring"),
-        (Command, ECHO, Ok(Some("v")), Some("e"), "from-command", "command"),
+        (
+            Command,
+            ECHO,
+            Ok(Some("v")),
+            Some("e"),
+            "from-command",
+            "command",
+        ),
     ];
     for (source, command, vault, env, value, from) in cases {
-        let found = provider(source, command, vault, env).password("ops").unwrap();
+        let found = provider(source, command, vault, env)
+            .password("ops")
+            .unwrap();
         assert_eq!((found.value.expose(), found.source), (value, from));
     }
 }
@@ -64,14 +80,20 @@ fn the_first_source_that_is_set_up_is_used() {
 #[test]
 fn a_missing_password_is_exit_status_3() {
     for source in [Source::Auto, Source::Env, Source::Keyring, Source::Prompt] {
-        let e = provider(source, &[], Ok(None), None).password("ops").unwrap_err();
+        let e = provider(source, &[], Ok(None), None)
+            .password("ops")
+            .unwrap_err();
         match &e {
             Error::NeedInput { missing, .. } => assert_eq!(missing, &["password"]),
             e => panic!("{source:?}: {e}"),
         }
     }
     let e = provider(Source::Keyring, &[], Err(()), Some("e")).password("ops");
-    assert_eq!(e.unwrap_err().exit_code(), 1, "a broken store is not an empty one");
+    assert_eq!(
+        e.unwrap_err().exit_code(),
+        1,
+        "a broken store is not an empty one"
+    );
 }
 
 #[test]
@@ -105,6 +127,8 @@ fn the_account_comes_from_the_environment_first() {
 
 #[test]
 fn a_missing_code_is_exit_status_3() {
-    let e = provider(Source::Auto, &[], Ok(None), None).otp().unwrap_err();
+    let e = provider(Source::Auto, &[], Ok(None), None)
+        .otp()
+        .unwrap_err();
     assert_eq!(e.exit_code(), 3);
 }
