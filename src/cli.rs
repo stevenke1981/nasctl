@@ -48,7 +48,11 @@ pub fn main() -> ExitCode {
 }
 
 fn execute(cli: &Cli) -> Result<Outcome> {
-    let config = Config::load(cli.config.as_deref())?;
+    let path = cli.config.as_deref();
+    let config = match &cli.command {
+        Command::Setup(_) | Command::Config(_) => Config::load_or_new(path)?,
+        _ => Config::load(path)?,
+    };
     commands::run(&Ctx::new(config, cli.yes, cli.no_input)?, &cli.command)
 }
 

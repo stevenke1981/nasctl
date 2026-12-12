@@ -1,0 +1,70 @@
+# nasctl configuration. Every setting is optional; the values below are the defaults.
+# Remove the "#" in front of a setting to change it.
+
+[nas]
+# Label in alerts.
+#name = "nas"
+# DSM addresses, tried in order, e.g. ["https://192.0.2.10:5001", "https://nas.example:5001"].
+#origins = []
+#lan_ip = ""
+# Only needed when the NAS does not hold its public address itself.
+#public_ip = ""
+# Networks sign-ins are expected from, e.g. ["192.0.2.0/24"]. Empty: every private address.
+#allowed_networks = []
+#connect_timeout_secs = 3
+# Newest DSM build you expect, e.g. "7.4.1-90080-1". Empty: not checked.
+#latest_dsm = ""
+
+[auth]
+#username = ""
+# auto, command, keyring, env or prompt. auto: the first one that is set up, in this order.
+#source = "auto"
+# Program and arguments that print the password, e.g. ["op", "read", "op://Private/NAS/password"].
+# Never put a password in this file.
+#password_command = []
+# Program and arguments that print the current 2-step code.
+#otp_command = []
+# Name of the entry in the system's credential store. Use one name per NAS.
+#keyring_service = "nasctl"
+
+[tls]
+# true: check the certificate against the system's CAs. false: pin the first one seen.
+#verify = false
+
+[session]
+# Name of this computer in DSM's list of trusted devices.
+#device_name = "nasctl"
+# Ask DSM to trust this computer, so that later sign-ins need no 2-step code.
+#trust_device = false
+
+[snapshots]
+# Shared folders to watch. Empty: the audit checks all of them.
+#shares = []
+#max_age_hours = 26
+# For schedules the audit creates.
+#retain_days = 14
+#hour = 3
+#minute = 30
+
+[alert]
+# JSON file with "url" and "header".
+#webhook_file = ""
+# Report packages installed on another volume, e.g. "/volume1".
+#package_volume = ""
+# Folders that must keep receiving files, e.g. [{ path = "/cam", max_age_minutes = 30 }].
+#folders = []
+
+[deploy]
+# File Station folder for temporary uploads, e.g. "/docker/.nasctl".
+#stage_dir = ""
+
+[incident]
+#autoblock_attempts = 10
+#autoblock_within_minutes = 5
+# Also allow 127.0.0.1: a userspace VPN on the NAS delivers its clients as 127.0.0.1.
+#autoblock_allow_loopback = false
+# Additional known-bad addresses and strings.
+#ioc_ips = []
+#ioc_strings = []
+# Accounts the deep scan treats as known.
+#allowed_users = []
