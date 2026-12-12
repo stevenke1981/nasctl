@@ -148,6 +148,12 @@ fn find(line: &str) -> Option<Finding> {
         } else {
             after.trim_start().strip_prefix([':', '='])
         };
+        // `Authorization: Bearer $TOKEN`
+        let value = value.map(|v| {
+            let v = v.trim_start();
+            let scheme = ["Bearer ", "Basic ", "token "];
+            scheme.iter().find_map(|s| v.strip_prefix(s)).unwrap_or(v)
+        });
         if let Some(value) = value.filter(|v| is_secret_value(v)) {
             let shown = value.trim_start();
             let map = after.trim_start().starts_with(':');
