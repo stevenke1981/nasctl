@@ -142,6 +142,27 @@ fn the_same_with_setsid() {
     assert_eq!(used, "x\n".repeat(4));
 }
 
+/// The dd of uutils coreutils (Ubuntu's since 25.10) truncates its output to where it stands when
+/// it read nothing, which empties a file that is only appended to. Perl stands in for it.
+#[test]
+fn a_dd_that_truncates_its_output_loses_nothing() {
+    let Some(mut nas) = Nas::new() else { return };
+    let commands = tempfile::tempdir().unwrap();
+    let path = commands.path().to_str().unwrap().replace('\\', "/");
+    let script = "#!/bin/sh\nexec perl -e 'my $n = sysread(STDIN, my $b, 65536); defined $n or exit 1; \
+                  if ($n) { syswrite(STDOUT, $b) } else { truncate(STDOUT, sysseek(STDOUT, 0, 1)) }'\n";
+    std::fs::write(commands.path().join("dd"), script).unwrap();
+    nas.commands = sh(
+        "perl -v >&2 && chmod +x \"$1/dd\" && cd \"$1\" && pwd -P",
+        &[&path],
+    );
+    if nas.commands.is_none() {
+        return;
+    }
+    let o = nas.run("echo a; exit 4", 20).unwrap();
+    assert_eq!((o.exit, o.output.as_str()), (4, "a\n"));
+}
+
 fn stops_everything(nas: &Nas) {
     let file = nas.at("alive");
     let script = format!(

@@ -58,6 +58,10 @@ impl TaskScript<'_> {
 /// control without a terminal, then only the job itself is stopped). `$d/rc` rather than `kill -0`
 /// tells that the job ended, because a finished child stays a zombie until `wait`.
 ///
+/// `dd` reads the output in pieces into a file of its own: a `dd` that reads nothing may truncate
+/// its standard output to where it stands (the dd of uutils coreutils does), which would empty a
+/// file it only appends to.
+///
 /// A process the job leaves behind can hold the output pipe open. The reader then lives on as
 /// long as that process does, which spares it a SIGPIPE; it works relative to `$d`, so a folder
 /// somebody creates later under the same name means nothing to it.
@@ -148,9 +152,10 @@ mkfifo "$d/p" && : >"$d/out" || exit 0
   cd "$d" || exit
   n=0
   while [ $n -lt "$max" ]; do
-    dd bs=65536 count=1 >>out || break
+    dd bs=65536 count=1 >part || break
+    [ -s part ] || { : >eof; exit; }
+    cat part >>out || break
     m=$(wc -c <out) || break
-    [ $((m)) -eq $n ] && { : >eof; exit; }
     n=$((m))
   done
   cat >/dev/null
