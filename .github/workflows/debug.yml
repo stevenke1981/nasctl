@@ -1,0 +1,22 @@
+name: debug
+on:
+  push:
+    branches: [fix/ci-unix]
+permissions:
+  contents: read
+jobs:
+  root-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          export SRC=src/root/script.rs WHO=$(id -un)
+          ls -l /bin/sh; command -v setsid; setsid --version || true
+          for mode in setsid nosetsid; do
+            for shell in /bin/dash /bin/bash; do
+              .github/debug/run.sh $shell "printf 'a b\n'; exit 7" 20 $mode
+            done
+          done
+          .github/debug/run.sh /bin/dash "echo begin; (sleep 6; echo x) & sleep 60" 2 setsid

@@ -314,9 +314,15 @@ fn records_are_checked_before_they_become_a_root_script() {
     }
 }
 
-/// Freezes and continues a real process where `sh` offers /proc.
+/// Freezes and continues a real process where `sh` offers /proc. The NAS is Linux; macOS has no
+/// /proc at all, so there the test has nothing to run against.
 #[test]
 fn the_signal_script_works() {
+    let proc = "[ -r /proc/$$/stat ] && echo yes";
+    if sh(proc).is_none_or(|o| o.trim() != "yes") {
+        eprintln!("skipped: no /proc");
+        return;
+    }
     let script = |sig: &str, goal: &str, act: &str| {
         format!(
             "{PRELUDE}{PROCESSES}SIG={sig}; GOAL={goal}; \
