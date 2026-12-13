@@ -9,10 +9,16 @@ Synology Inc. Synology and DSM are trademarks of their owner.
 
 ## Install
 
+Ready-made programs for Windows, Linux and macOS are on the
+[releases page](https://github.com/stevenke1981/nasctl/releases/latest): unpack the archive and
+put `nasctl` on your `PATH`.
+
+To build it yourself instead:
+
 You need a recent stable Rust toolchain (Rust 1.95 or newer).
 
 ```
-git clone <this repository>
+git clone https://github.com/stevenke1981/nasctl.git
 cd nasctl
 cargo install --path .
 ```

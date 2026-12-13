@@ -8,10 +8,15 @@ nasctl 是獨立專案，與 Synology Inc. 沒有隸屬關係，也未獲其背�
 
 ## 安裝
 
+Windows、Linux 與 macOS 的現成程式放在
+[發行頁面](https://github.com/stevenke1981/nasctl/releases/latest)：解壓縮後把 `nasctl` 放到 `PATH` 中的資料夾即可。
+
+若要自己編譯：
+
 需要較新的 Rust 穩定版工具鏈（Rust 1.95 以上）。
 
 ```
-git clone <本儲存庫>
+git clone https://github.com/stevenke1981/nasctl.git
 cd nasctl
 cargo install --path .
 ```

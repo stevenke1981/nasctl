@@ -5,6 +5,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Fixed (review)
 
 - `alert`: a first run that could not read the sign-in log no longer disables outside
