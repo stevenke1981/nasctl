@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows
   state alike (`OL CHRG` is fine).
 - `mcp`: a time limit of 5 minutes per call, `ransom_scan` limited to 1 minute per search,
   and a second scrub of secrets and control characters in results.
+- `root-exec` and every command that runs a script as root: the output no longer comes back
+  empty where `dd` is the one of uutils coreutils (Ubuntu since 25.10), which truncates its
+  output when it reads nothing.
 
 ### Added
 
